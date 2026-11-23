@@ -11,6 +11,7 @@ import {
   Instagram,
   LayoutDashboard,
   Lock,
+  Menu,
   Phone,
   ShieldCheck,
   Smartphone,
@@ -18,6 +19,7 @@ import {
   TrendingUp,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { Badge } from './ui/badge';
@@ -41,6 +43,13 @@ const SALES_WHATSAPP = '5511952517402';
 const SALES_WHATSAPP_LABEL = '(11) 95251-7402';
 const SALES_INSTAGRAM_URL = 'https://instagram.com/lumenails';
 const SALES_INSTAGRAM_LABEL = '@lumenails';
+
+/** Links de seção da landing — usados no desktop e no menu mobile. */
+const NAV_LINKS = [
+  { href: '#funcionalidades', label: 'Funcionalidades' },
+  { href: '#planos', label: 'Planos' },
+  { href: '#faq', label: 'Perguntas' },
+] as const;
 
 export interface LandingPageViewProps {
   services: ServiceItem[];
@@ -241,6 +250,18 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
   isManicureLoggedIn = false,
 }) => {
   const [checkoutLinks, setCheckoutLinks] = useState<CheckoutLinks | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileMenuOpen(false);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     let active = true;
@@ -288,24 +309,15 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               <BrandLogo size="sm" />
             </a>
             <nav className="hidden items-center gap-6 md:flex">
-              <a
-                href="#funcionalidades"
-                className="text-sm font-medium text-zinc-600 transition-colors hover:text-zinc-900"
-              >
-                Funcionalidades
-              </a>
-              <a
-                href="#planos"
-                className="text-sm font-medium text-zinc-600 transition-colors hover:text-zinc-900"
-              >
-                Planos
-              </a>
-              <a
-                href="#faq"
-                className="text-sm font-medium text-zinc-600 transition-colors hover:text-zinc-900"
-              >
-                Perguntas
-              </a>
+              {NAV_LINKS.map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  className="text-sm font-medium text-zinc-600 transition-colors hover:text-zinc-900"
+                >
+                  {link.label}
+                </a>
+              ))}
             </nav>
           </div>
 
@@ -320,14 +332,61 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             </Button>
             <CheckoutButton
               href={proCheckoutUrl}
-              className="h-9 rounded-xl bg-gradient-to-r from-purple-600 to-purple-700 px-4 text-sm font-semibold shadow-sm shadow-purple-600/20 hover:from-purple-700 hover:to-purple-800"
+              className="h-9 rounded-xl bg-gradient-to-r from-purple-600 to-purple-700 px-2.5 text-xs font-semibold shadow-sm shadow-purple-600/20 hover:from-purple-700 hover:to-purple-800 sm:px-4 sm:text-sm"
               onMissingLink={onGoToManicurePanel}
             >
               Assinar Agora
-              <ArrowRight className="ml-1 h-3.5 w-3.5" />
+              <ArrowRight className="ml-1 hidden h-3.5 w-3.5 sm:inline" />
             </CheckoutButton>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 rounded-xl text-zinc-700 hover:bg-zinc-100 md:hidden"
+              aria-label={mobileMenuOpen ? 'Fechar menu de navegação' : 'Abrir menu de navegação'}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="landing-mobile-menu"
+              onClick={() => setMobileMenuOpen((open) => !open)}
+            >
+              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </Button>
           </div>
         </div>
+
+        {mobileMenuOpen && (
+          <div
+            id="landing-mobile-menu"
+            className="border-t border-zinc-200/70 bg-white/95 backdrop-blur-xl md:hidden"
+          >
+            <nav
+              aria-label="Navegação principal"
+              className="mx-auto flex max-w-7xl flex-col gap-1 px-4 py-3 sm:px-6"
+            >
+              {NAV_LINKS.map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
+                >
+                  {link.label}
+                  <ChevronRight className="h-4 w-4 text-zinc-400" />
+                </a>
+              ))}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onGoToManicurePanel();
+                }}
+                className="mt-2 flex items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-sm font-semibold text-zinc-800 transition-colors hover:bg-zinc-50"
+              >
+                <Lock className="h-3.5 w-3.5 text-purple-600" />
+                {isManicureLoggedIn ? 'Ir para o Painel' : 'Entrar'}
+              </button>
+            </nav>
+          </div>
+        )}
       </header>
 
       {/* Hero */}
@@ -390,6 +449,15 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 </a>
               </Button>
             </div>
+
+            <button
+              type="button"
+              onClick={onGoToManicurePanel}
+              className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-purple-700 underline-offset-4 hover:underline"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              {isManicureLoggedIn ? 'Já sou cliente — abrir meu painel' : 'Já sou cliente e quero acessar'}
+            </button>
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-zinc-500 lg:justify-start">
               <span className="inline-flex items-center gap-1.5">
