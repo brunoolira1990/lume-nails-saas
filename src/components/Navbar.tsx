@@ -79,22 +79,23 @@ export const Navbar: React.FC<NavbarProps> = ({
               href="https://wa.me/5511942733689"
               target="_blank"
               rel="noopener noreferrer"
+              aria-label="Fale conosco pelo WhatsApp"
               className="flex items-center gap-1.5 hover:text-stone-900 transition-colors font-medium"
             >
               <Phone className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Fale conosco</span>
+              <span>(11) 94273-3689</span>
             </a>
           </div>
 
           <div className="flex items-center gap-4">
             <a
-              href="https://instagram.com/lumenails"
+              href="https://instagram.com/lumenails.app"
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-1.5 hover:text-[#8B5CF6] font-semibold transition-colors"
             >
               <Instagram className="w-3.5 h-3.5 text-[#8B5CF6]" />
-              <span>@lumenails</span>
+              <span>@lumenails.app</span>
             </a>
           </div>
         </div>

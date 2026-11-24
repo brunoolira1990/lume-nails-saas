@@ -33,7 +33,7 @@ export const QuickMessagesModal: React.FC<QuickMessagesModalProps> = ({
 
   const studioName = 'Lume Nails';
   const studioAddress = 'Seu estúdio de beleza';
-  const studioInstagram = '@lumenails';
+  const studioInstagram = '@lumenails.app';
 
   const templates = [
     {

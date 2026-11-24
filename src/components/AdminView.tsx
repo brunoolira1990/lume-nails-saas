@@ -208,6 +208,17 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
     setLoading(false);
   }, []);
 
+  // Recarrega a lista sem exibir o skeleton (usado depois de editar um salão).
+  const reloadSalons = useCallback(async () => {
+    const result = await fetchAllSalons();
+    if (result.error) {
+      setLoadError(result.error);
+      return;
+    }
+    setSalons(result.salons);
+    setLoadError(null);
+  }, []);
+
   useEffect(() => {
     void loadSalons();
   }, [loadSalons]);
@@ -503,6 +514,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
     setEditSaving(false);
     setFeedback({ kind: 'success', message: `Dados de ${nome} atualizados.` });
     closeEditSalon();
+
+    // A lista local já reflete a edição; o reload confirma o banco.
+    await reloadSalons();
   };
 
   const updateSettings = (field: keyof SaasSettings, value: string) => {
@@ -1054,7 +1068,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                                         disabled={isBusy}
                                       >
                                         <Pencil />
-                                        Editar salão
+                                        Editar Salão
                                       </DropdownMenuItem>
 
                                       <DropdownMenuSeparator />
@@ -1400,7 +1414,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Editar salão</DialogTitle>
+            <DialogTitle>Editar Salão</DialogTitle>
             <DialogDescription>
               Nome, telefone, endereço e logo aparecem no portal público da cliente.
             </DialogDescription>

@@ -41,8 +41,8 @@ import type { ServiceItem } from '../types';
  */
 const SALES_WHATSAPP = '5511942733689';
 const SALES_WHATSAPP_LABEL = '(11) 94273-3689';
-const SALES_INSTAGRAM_URL = 'https://instagram.com/lumenails';
-const SALES_INSTAGRAM_LABEL = '@lumenails';
+const SALES_INSTAGRAM_URL = 'https://instagram.com/lumenails.app';
+const SALES_INSTAGRAM_LABEL = '@lumenails.app';
 
 /** Links de seção da landing — usados no desktop e no menu mobile. */
 const NAV_LINKS = [
