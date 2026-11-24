@@ -76,7 +76,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </span>
             <span className="text-stone-300">•</span>
             <a
-              href="https://wa.me/5511952517402"
+              href="https://wa.me/5511942733689"
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-1.5 hover:text-stone-900 transition-colors font-medium"

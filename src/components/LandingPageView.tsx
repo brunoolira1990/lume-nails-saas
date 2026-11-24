@@ -39,8 +39,8 @@ import type { ServiceItem } from '../types';
  * Contato comercial do site de vendas do Lume Nails (suporte a quem quer
  * assinar). Não é dado de salão: os dados do estúdio vêm da tabela `salons`.
  */
-const SALES_WHATSAPP = '5511952517402';
-const SALES_WHATSAPP_LABEL = '(11) 95251-7402';
+const SALES_WHATSAPP = '5511942733689';
+const SALES_WHATSAPP_LABEL = '(11) 94273-3689';
 const SALES_INSTAGRAM_URL = 'https://instagram.com/lumenails';
 const SALES_INSTAGRAM_LABEL = '@lumenails';
 

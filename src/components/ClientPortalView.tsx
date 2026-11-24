@@ -286,9 +286,13 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
             <h1 className="text-2xl sm:text-3xl font-normal font-['Playfair_Display',serif] text-stone-900">
               Agende seu momento de cuidado
             </h1>
-            <p className="text-xs sm:text-sm text-stone-600 mt-1">
-              Rua Edmar Matosinho, 10 • WhatsApp (11) 95251-7402
-            </p>
+            {(studioAddress || studioPhone) && (
+              <p className="text-xs sm:text-sm text-stone-600 mt-1">
+                {[studioAddress, studioPhone && `WhatsApp ${studioPhone}`]
+                  .filter(Boolean)
+                  .join(' • ')}
+              </p>
+            )}
           </div>
 
           {/* Navigation Pill Tabs */}
