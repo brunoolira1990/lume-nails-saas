@@ -16,6 +16,8 @@ import {
   type StartTrialInput,
   type StartTrialResult,
   signOut,
+  updatePassword,
+  requestPasswordReset,
   getSession,
   onAuthStateChange,
   setCurrentSalonId,
@@ -42,6 +44,8 @@ interface SalonContextType {
   ) => Promise<{ data: any; error: any }>;
   startTrial: (input: StartTrialInput) => Promise<StartTrialResult>;
   signOut: () => Promise<void>;
+  updatePassword: (password: string) => Promise<{ error: any }>;
+  requestPasswordReset: (email: string) => Promise<{ error: any }>;
   refreshSalon: () => Promise<void>;
   refreshRole: () => Promise<void>;
 }
@@ -193,6 +197,24 @@ export function SalonContextProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const handleUpdatePassword = useCallback(async (password: string) => {
+    try {
+      const { error } = await updatePassword(password);
+      return { error };
+    } catch (err: any) {
+      return { error: err };
+    }
+  }, []);
+
+  const handleRequestPasswordReset = useCallback(async (email: string) => {
+    try {
+      const { error } = await requestPasswordReset(email);
+      return { error };
+    } catch (err: any) {
+      return { error: err };
+    }
+  }, []);
+
   const handleSignOut = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -241,6 +263,8 @@ export function SalonContextProvider({ children }: { children: ReactNode }) {
         signUp: handleSignUp,
         startTrial: handleStartTrial,
         signOut: handleSignOut,
+        updatePassword: handleUpdatePassword,
+        requestPasswordReset: handleRequestPasswordReset,
         refreshSalon: handleRefreshSalon,
         refreshRole: handleRefreshRole,
       }}

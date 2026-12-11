@@ -18,6 +18,7 @@ import { BrandLogo } from './BrandLogo';
 
 export interface AdminLoginViewProps {
   onSignIn: (email: string, password: string) => Promise<{ error: unknown }>;
+  onRequestPasswordReset?: (email: string) => Promise<{ error: unknown }>;
   onSuccessLogin: () => void;
   onBackToSite: () => void;
 }
@@ -28,6 +29,7 @@ export interface AdminLoginViewProps {
  */
 export const AdminLoginView: React.FC<AdminLoginViewProps> = ({
   onSignIn,
+  onRequestPasswordReset,
   onSuccessLogin,
   onBackToSite,
 }) => {
@@ -36,6 +38,30 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+  const [resetLoading, setResetLoading] = useState(false);
+
+  const handleRequestReset = async () => {
+    if (!onRequestPasswordReset) return;
+    if (!email.trim()) {
+      setErrorMessage('Digite seu e-mail acima para receber o link de recuperação.');
+      return;
+    }
+    setErrorMessage('');
+    setResetLoading(true);
+    try {
+      const { error } = await onRequestPasswordReset(email.trim());
+      if (error) {
+        setErrorMessage('Não foi possível enviar o link agora. Confira o e-mail e tente de novo.');
+        return;
+      }
+      setResetSent(true);
+    } catch {
+      setErrorMessage('Não foi possível enviar o link agora. Tente de novo em alguns instantes.');
+    } finally {
+      setResetLoading(false);
+    }
+  };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -172,6 +198,23 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({
               Entrar no Painel Administrativo
             </Button>
           </form>
+
+          {onRequestPasswordReset &&
+            (resetSent ? (
+              <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-center text-xs leading-relaxed text-emerald-800">
+                Se esse e-mail tiver conta, o link para criar uma nova senha já está a
+                caminho. Confira a caixa de entrada e o spam.
+              </p>
+            ) : (
+              <button
+                type="button"
+                onClick={handleRequestReset}
+                disabled={resetLoading}
+                className="mt-4 w-full text-center text-xs font-semibold text-purple-700 hover:underline disabled:opacity-50"
+              >
+                {resetLoading ? 'Enviando link...' : 'Esqueci minha senha'}
+              </button>
+            ))}
 
           <div className="my-6 h-px w-full bg-zinc-200" />
 

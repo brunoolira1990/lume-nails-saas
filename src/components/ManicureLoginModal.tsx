@@ -6,6 +6,8 @@ interface ManicureLoginModalProps {
   onClose: () => void;
   onSuccessLogin: () => void;
   onSignIn: (email: string, password: string) => Promise<{ error: any }>;
+  /** Envia e-mail de recuperação de senha. */
+  onRequestPasswordReset?: (email: string) => Promise<{ error: any }>;
   /** Abre o cadastro do teste grátis de 7 dias. */
   onStartTrial?: () => void;
 }
@@ -15,6 +17,7 @@ export const ManicureLoginModal: React.FC<ManicureLoginModalProps> = ({
   onClose,
   onSuccessLogin,
   onSignIn,
+  onRequestPasswordReset,
   onStartTrial,
 }) => {
   const [emailOrUser, setEmailOrUser] = useState('contato@lumenails.com');
@@ -23,8 +26,30 @@ export const ManicureLoginModal: React.FC<ManicureLoginModalProps> = ({
   const [rememberMe, setRememberMe] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resetMode, setResetMode] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+  const [resetLoading, setResetLoading] = useState(false);
 
   if (!isOpen) return null;
+
+  const handleRequestReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage('');
+    if (!onRequestPasswordReset) return;
+    setResetLoading(true);
+    try {
+      const { error } = await onRequestPasswordReset(emailOrUser.trim());
+      if (error) {
+        setErrorMessage('Não foi possível enviar o link agora. Confira o e-mail e tente de novo.');
+        return;
+      }
+      setResetSent(true);
+    } catch {
+      setErrorMessage('Não foi possível enviar o link agora. Tente de novo em alguns instantes.');
+    } finally {
+      setResetLoading(false);
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,6 +111,55 @@ export const ManicureLoginModal: React.FC<ManicureLoginModalProps> = ({
           </p>
         </div>
 
+        {resetMode ? (
+          <form onSubmit={handleRequestReset} className="pt-5 space-y-4">
+            {errorMessage && (
+              <div className="p-3 rounded-xl bg-[#F5F3FF] border border-[#C4B5FD]/60 text-[#7C3AED] text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
+            {resetSent ? (
+              <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-sm leading-relaxed text-emerald-800">
+                Se esse e-mail tiver conta no Lume, o link para criar uma nova senha já
+                está a caminho. Confira a caixa de entrada e o spam.
+              </p>
+            ) : (
+              <>
+                <p className="text-xs leading-relaxed text-stone-500">
+                  Digite o e-mail da sua conta e a gente envia um link para você criar
+                  uma nova senha.
+                </p>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">E-mail</label>
+                  <input
+                    type="email"
+                    value={emailOrUser}
+                    onChange={(e) => setEmailOrUser(e.target.value)}
+                    className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6] outline-hidden"
+                    required
+                    autoFocus
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={resetLoading}
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#7C3AED] text-white font-bold text-sm shadow-md shadow-[#8b5cf6]/30 transition-all active:scale-98 cursor-pointer disabled:opacity-50"
+                >
+                  {resetLoading ? 'Enviando...' : 'Enviar link de recuperação'}
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => { setResetMode(false); setResetSent(false); setErrorMessage(''); }}
+              className="w-full text-center text-xs font-semibold text-[#7C3AED] hover:underline cursor-pointer"
+            >
+              Voltar para o login
+            </button>
+          </form>
+        ) : (
+        <>
         {/* Login Form */}
         <form onSubmit={handleLogin} className="pt-5 space-y-4">
           {errorMessage && (
@@ -144,7 +218,17 @@ export const ManicureLoginModal: React.FC<ManicureLoginModalProps> = ({
               />
               <span>Lembrar neste navegador</span>
             </label>
-            <span className="text-[11px] text-stone-400">Lume Nails</span>
+            {onRequestPasswordReset ? (
+              <button
+                type="button"
+                onClick={() => { setResetMode(true); setErrorMessage(''); }}
+                className="font-semibold text-[#7C3AED] hover:underline cursor-pointer"
+              >
+                Esqueci minha senha
+              </button>
+            ) : (
+              <span className="text-[11px] text-stone-400">Lume Nails</span>
+            )}
           </div>
 
           <div className="pt-2">
@@ -158,6 +242,8 @@ export const ManicureLoginModal: React.FC<ManicureLoginModalProps> = ({
             </button>
           </div>
         </form>
+        </>
+        )}
 
         {onStartTrial && (
           <p className="pt-4 text-center text-xs text-stone-500">

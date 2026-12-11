@@ -168,6 +168,24 @@ export async function startTrial(input: StartTrialInput): Promise<StartTrialResu
   };
 }
 
+/** Define a senha da sessão atual (convite aceito ou recuperação). */
+export async function updatePassword(password: string) {
+  if (!supabase) throw new Error('Supabase não inicializado');
+  return supabase.auth.updateUser({ password });
+}
+
+/**
+ * Envia e-mail de recuperação de senha. O link volta para a origem do site
+ * com type=recovery no hash; o app mostra a tela "Definir sua senha".
+ * A origem precisa estar em Authentication > URL Configuration > Redirect URLs.
+ */
+export async function requestPasswordReset(email: string) {
+  if (!supabase) throw new Error('Supabase não inicializado');
+  const redirectTo =
+    typeof window !== 'undefined' ? `${window.location.origin}/` : undefined;
+  return supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+}
+
 export async function signOut() {
   if (!supabase) return;
   await supabase.auth.signOut();

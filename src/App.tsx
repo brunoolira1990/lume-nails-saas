@@ -39,6 +39,13 @@ import { ShareClientLinkModal } from './components/ShareClientLinkModal';
 import { GoogleBusinessAdminView } from './components/GoogleBusinessAdminView';
 import { AdminView } from './components/AdminView';
 import { AdminLoginView } from './components/AdminLoginView';
+import { SetPasswordView } from './components/SetPasswordView';
+import {
+  cleanAuthParamsFromUrl,
+  initialAuthLink,
+  isAuthLinkError,
+  type AuthLinkInfo,
+} from './lib/passwordSetup';
 import { SalonContextProvider, useSalon } from './context/SalonContext';
 import {
   INITIAL_APPOINTMENTS,
@@ -109,6 +116,8 @@ function AppContent() {
     signUp,
     startTrial,
     signOut: handleAuthSignOut,
+    updatePassword,
+    requestPasswordReset,
     refreshSalon,
   } = useSalon();
 
@@ -140,6 +149,36 @@ function AppContent() {
   // Login iniciado pelo CTA "painel": após autenticar, o superadmin segue
   // para /admin e a manicure para o painel operacional.
   const [adminIntentAfterLogin, setAdminIntentAfterLogin] = useState(false);
+  // Link de convite/recuperação do Supabase: tela "Definir sua senha" tem
+  // prioridade sobre qualquer outra view até a senha ser criada.
+  const [passwordSetup, setPasswordSetup] = useState<AuthLinkInfo | null>(initialAuthLink);
+
+  // Limpa o token do hash DEPOIS que a sessão existe (antes o cliente
+  // Supabase ainda precisa dele) ou quando o link já chegou com erro.
+  useEffect(() => {
+    if (!passwordSetup) return;
+    if (!user && !isAuthLinkError(passwordSetup)) return;
+    const cleaned = cleanAuthParamsFromUrl(window.location.href);
+    if (cleaned !== window.location.href) {
+      window.history.replaceState(null, '', cleaned);
+    }
+  }, [passwordSetup, user]);
+
+  const finishPasswordSetup = () => {
+    setPasswordSetup(null);
+    setIsLoginModalOpen(false);
+    setAdminIntentAfterLogin(false);
+    if (isSuperadmin) {
+      changeViewMode('admin');
+      showToast('Senha definida. Bem-vindo ao painel administrativo.');
+    } else if (isManicureAuthenticated) {
+      changeViewMode('manicure_panel');
+      showToast('Senha definida. Bem-vinda ao painel do seu estúdio.');
+    } else {
+      changeViewMode('landing');
+      setIsLoginModalOpen(true);
+    }
+  };
 
   // Persistence States - Clean slate for production (services preserved, schedule and clients start fresh)
   const [appointments, setAppointments] = useState<Appointment[]>(() => {
@@ -468,7 +507,7 @@ function AppContent() {
   // salão, conclui a criação do estúdio em teste com os dados guardados.
   const [pendingTrialTried, setPendingTrialTried] = useState(false);
   useEffect(() => {
-    if (pendingTrialTried || isLoading || isRoleLoading) return;
+    if (passwordSetup || pendingTrialTried || isLoading || isRoleLoading) return;
     if (!isManicureAuthenticated || salon || isSuperadmin) return;
     const pending = readPendingTrial();
     if (!pending) return;
@@ -1059,6 +1098,27 @@ function AppContent() {
   const hasNoSalonYet =
     isManicureAuthenticated && !salon && !isSuperadmin && !impersonatedSalon && !isLoading && !isRoleLoading;
 
+  // Convite/recuperação: definir a senha vem antes de qualquer outra tela.
+  if (passwordSetup) {
+    return (
+      <SetPasswordView
+        kind={passwordSetup.kind}
+        email={user?.email ?? null}
+        isSessionLoading={isLoading || isRoleLoading}
+        hasSession={isManicureAuthenticated}
+        linkHasError={isAuthLinkError(passwordSetup)}
+        onSubmit={updatePassword}
+        onRequestNewLink={requestPasswordReset}
+        onContinue={finishPasswordSetup}
+        onBackToLogin={() => {
+          setPasswordSetup(null);
+          changeViewMode('landing');
+          setIsLoginModalOpen(true);
+        }}
+      />
+    );
+  }
+
   // While Supabase auth session is loading, show a neutral loading state
   if (isLoading && !isManicureAuthenticated && viewMode === 'landing') {
     return (
@@ -1090,6 +1150,7 @@ function AppContent() {
         ) : !isManicureAuthenticated ? (
           <AdminLoginView
             onSignIn={signIn}
+            onRequestPasswordReset={requestPasswordReset}
             onSuccessLogin={handleSuccessLogin}
             onBackToSite={() => changeViewMode('landing')}
           />
@@ -1577,6 +1638,7 @@ function AppContent() {
         }}
         onSuccessLogin={handleSuccessLogin}
         onSignIn={signIn}
+        onRequestPasswordReset={requestPasswordReset}
         onStartTrial={() => handleStartTrial('pro')}
       />
 
