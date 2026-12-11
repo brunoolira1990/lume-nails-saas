@@ -6,6 +6,7 @@ import { SALES_WHATSAPP, TRIAL_DAYS, TRIAL_PLAN_LABELS, type TrialPlan } from '.
 import { PLAN_FEATURES, PLAN_LABELS, featuresForPlan, personalizadoWhatsAppUrl } from '../lib/plans';
 import { STUDIO_SEGMENTS, type StudioSegment } from '../lib/serviceCategories';
 import { friendlySignUpError } from '../lib/authErrors';
+import { notifyNewSignup } from '../lib/notifySignup';
 
 /**
  * Cadastro do teste grátis de 7 dias.
@@ -138,6 +139,8 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
       return false;
     }
     clearPendingTrial();
+    // Push para o celular do Bruno (fire-and-forget, nao trava o cadastro).
+    notifyNewSignup({ studioName, ownerName, phone, plan, segment });
     return true;
   };
 
