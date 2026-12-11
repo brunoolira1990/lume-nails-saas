@@ -198,15 +198,18 @@ function AppContent() {
         const isConnected = await checkSupabaseConnection();
 
         // useSalon's effect already loads the session + salon + sets currentSalonId.
-        // Once the salon is known, fetch the data filtered by that salon.
-        if (isConnected && salonId) {
+        // Once the salon is known, fetch the data filtered by that salon —
+        // id explícito (não o global, que pode estar velho/nulo na corrida
+        // do login) e nunca por cima dos dados de uma impersonation ativa.
+        if (isConnected && salonId && !impersonatedSalon) {
+          setCurrentSalonId(salonId);
           const [remoteApts, remoteClients, remoteServices, remoteTxs, remotePolishes] =
             await Promise.all([
-              db.fetchAppointments(),
-              db.fetchClients(),
-              db.fetchServices(),
-              db.fetchTransactions(),
-              db.fetchPolishes(),
+              db.fetchAppointments(salonId),
+              db.fetchClients(salonId),
+              db.fetchServices(salonId),
+              db.fetchTransactions(salonId),
+              db.fetchPolishes(salonId),
             ]);
 
           setAppointments(remoteApts || []);
@@ -249,7 +252,8 @@ function AppContent() {
       }
     }
     initSupabase();
-  }, [isSupabaseConfigured, salonId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSupabaseConfigured, salonId, impersonatedSalon]);
 
   // Sync with LocalStorage
   useEffect(() => {
@@ -615,66 +619,132 @@ function AppContent() {
     setIsAppointmentModalOpen(true);
   };
 
-  const handleDeleteAppointment = (id: string) => {
+  const handleDeleteAppointment = async (id: string) => {
     if (blockIfImpersonating()) return;
     if (window.confirm('Tem certeza que deseja remover este agendamento?')) {
+      const previous = appointments;
       setAppointments((prev) => prev.filter((a) => a.id !== id));
-      db.deleteAppointment(id);
+      const removed = await db.deleteAppointment(id);
+      if (!removed) {
+        setAppointments(previous);
+        showToast('Não foi possível remover no servidor. Tente de novo.');
+        return;
+      }
       showToast('Agendamento removido.');
     }
   };
 
-  const handleSaveAppointment = (savedApt: Appointment, newClientData?: Partial<Client>) => {
-    if (blockIfImpersonating()) return;
-    if (newClientData && newClientData.name) {
-      const fullNewClient: Client = {
-        id: newClientData.id && isUuid(newClientData.id) ? newClientData.id : newId(),
-        salonId: salonId || '',
-        name: newClientData.name,
-        phone: newClientData.phone || '',
-        createdAt: todayStr,
-        totalSpent: 0,
-        appointmentsCount: 1,
-        lastVisit: savedApt.date,
-        preferredNailShape: (newClientData.preferredNailShape as any) || 'amendoada',
-        cuticleType: 'normal',
-      };
-      setClients((prev) => {
-        const exists = prev.some((c) => c.phone && c.phone === fullNewClient.phone);
-        if (exists) return prev;
-        return [fullNewClient, ...prev];
-      });
-      db.saveClient(fullNewClient);
-    }
+  const handleSaveAppointment = async (
+    savedApt: Appointment,
+    newClientData?: Partial<Client>
+  ): Promise<boolean> => {
+    if (blockIfImpersonating()) return false;
+    const previousAppointments = appointments;
+    const previousClients = clients;
 
-    setAppointments((prev) => {
-      const exists = prev.some((a) => a.id === savedApt.id);
-      if (exists) {
-        return prev.map((a) => (a.id === savedApt.id ? savedApt : a));
+    // Cliente nova: a ficha usa o MESMO id que o agendamento aponta
+    // (cliente_id). Antes cada um ganhava um UUID diferente e o banco
+    // recusava o agendamento em silêncio — confirmação na tela, nada
+    // na agenda. Se o telefone já tem ficha, reaproveita aquela.
+    let clientId = savedApt.clientId;
+    let clientToSave: Client | null = null;
+    if (newClientData && newClientData.name) {
+      const phoneDigits = (newClientData.phone || '').replace(/\D/g, '');
+      const existingClient = phoneDigits
+        ? clients.find(
+            (c) => c.phone && c.phone.replace(/\D/g, '') === phoneDigits
+          )
+        : undefined;
+      if (existingClient) {
+        clientId = existingClient.id;
+      } else {
+        clientId =
+          newClientData.id && isUuid(newClientData.id)
+            ? newClientData.id
+            : isUuid(savedApt.clientId)
+              ? savedApt.clientId
+              : newId();
+        clientToSave = {
+          id: clientId,
+          salonId: salonId || '',
+          name: newClientData.name,
+          phone: newClientData.phone || '',
+          createdAt: todayStr,
+          totalSpent: 0,
+          appointmentsCount: 1,
+          lastVisit: savedApt.date,
+          preferredNailShape:
+            (newClientData.preferredNailShape as any) || 'amendoada',
+          cuticleType: 'normal',
+        };
+        setClients((prev) =>
+          prev.some((c) => c.id === clientToSave!.id)
+            ? prev
+            : [clientToSave!, ...prev]
+        );
       }
-      return [savedApt, ...prev];
-    });
+    }
 
     const aptToSave: Appointment = {
       ...savedApt,
+      clientId,
       salonId: savedApt.salonId || salonId || '',
     };
-    db.saveAppointment(aptToSave);
+    setAppointments((prev) => {
+      const exists = prev.some((a) => a.id === aptToSave.id);
+      if (exists) {
+        return prev.map((a) => (a.id === aptToSave.id ? aptToSave : a));
+      }
+      return [aptToSave, ...prev];
+    });
+
+    // Grava a ficha ANTES do agendamento (a chave cliente_id precisa
+    // existir) e só confirma depois que o banco aceitou os dois.
+    if (clientToSave) {
+      const clientSaved = await db.saveClient(clientToSave);
+      if (!clientSaved) {
+        setAppointments(previousAppointments);
+        setClients(previousClients);
+        showToast(
+          'Não foi possível salvar a cliente no servidor. O agendamento não foi gravado — tente de novo.'
+        );
+        return false;
+      }
+    }
+    const appointmentSaved = await db.saveAppointment(aptToSave);
+    if (!appointmentSaved) {
+      setAppointments(previousAppointments);
+      setClients(previousClients);
+      showToast(
+        'Não foi possível salvar o agendamento no servidor. Ele não entrou na agenda — tente de novo.'
+      );
+      return false;
+    }
 
     showToast(
       appointmentToEdit
         ? 'Agendamento atualizado com sucesso!'
         : 'Novo agendamento confirmado na agenda!'
     );
+    return true;
   };
 
-  const handleClientSelfBooking = (newApt: Appointment, clientData: Partial<Client>) => {
+  const handleClientSelfBooking = async (
+    newApt: Appointment,
+    clientData: Partial<Client>
+  ) => {
     if (blockIfImpersonating()) return;
-    handleSaveAppointment(newApt, clientData);
-    showToast('Agendamento recebido! Você pode enviar a confirmação pelo WhatsApp.');
+    const saved = await handleSaveAppointment(newApt, clientData);
+    if (saved) {
+      showToast('Agendamento recebido! Você pode enviar a confirmação pelo WhatsApp.');
+    }
   };
 
-  const handleUpdateStatus = (id: string, newStatus: AppointmentStatus, markPaid?: boolean) => {
+  const handleUpdateStatus = async (
+    id: string,
+    newStatus: AppointmentStatus,
+    markPaid?: boolean
+  ) => {
     if (blockIfImpersonating()) return;
     const apt = appointments.find((a) => a.id === id);
     if (!apt) return;
@@ -686,8 +756,18 @@ function AppContent() {
       paid: markPaid ? true : apt.paid,
     };
 
+    const previousAppointments = appointments;
     setAppointments((prev) => prev.map((a) => (a.id === id ? updatedApt : a)));
-    db.saveAppointment(updatedApt);
+    // Cancelar (ou qualquer status) só vale depois de gravar: é essa
+    // gravação que libera o horário no Portal da Cliente.
+    const statusSaved = await db.saveAppointment(updatedApt);
+    if (!statusSaved) {
+      setAppointments(previousAppointments);
+      showToast(
+        'Não foi possível atualizar o status no servidor. Nada foi alterado — tente de novo.'
+      );
+      return;
+    }
 
     // If marked as finished & paid, auto-register transaction and update client stats
     if (newStatus === 'concluido' && markPaid) {

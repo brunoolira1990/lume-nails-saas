@@ -788,14 +788,14 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               <Card
                 key={plan.id}
                 className={cn(
-                  'relative flex h-full flex-col gap-0 rounded-3xl p-6 ring-0 sm:p-8',
+                  'relative flex h-full flex-col gap-0 overflow-visible rounded-3xl p-6 ring-0 sm:p-8',
                   plan.highlighted
                     ? 'border-2 border-purple-500 bg-purple-50/60 shadow-xl shadow-purple-600/10 lg:-mt-3 lg:mb-3'
                     : 'border border-zinc-200 bg-white shadow-sm'
                 )}
               >
                 {plan.highlighted && (
-                  <Badge className="absolute -top-3 left-1/2 h-6 -translate-x-1/2 rounded-full bg-purple-600 px-3 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm">
+                  <Badge className="absolute -top-3 left-1/2 z-10 h-6 -translate-x-1/2 rounded-full bg-purple-600 px-3 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm">
                     Mais Popular
                   </Badge>
                 )}

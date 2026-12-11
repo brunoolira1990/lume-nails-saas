@@ -24,6 +24,7 @@ import { BrandLogo } from './BrandLogo';
 import { PlanLockedView } from './PlanLockedView';
 import { hasFeature } from '../lib/plans';
 import { newId } from '../lib/ids';
+import { isPublicPortalBooking } from '../lib/portalBooking';
 import {
   Calendar,
   Clock,
@@ -87,7 +88,12 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
   );
 
   useEffect(() => {
-    if (salon) {
+    const slug = salonSlug?.trim();
+    const id = salonId?.trim();
+    // Com slug na rota, a identidade é a do estúdio do link (RPC pública),
+    // mesmo com a dona logada no mesmo navegador — a sessão dela pode ser
+    // de outro estúdio. Sem slug, vale a sessão.
+    if (!slug && salon) {
       setBranding({
         name: salon.name,
         logoUrl: salon.logoUrl,
@@ -97,27 +103,43 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
       return;
     }
 
-    const slug = salonSlug?.trim();
-    const id = salonId?.trim();
     const request = slug
       ? fetchPublicSalonBrandingBySlug(slug)
       : id
         ? fetchPublicSalonBranding(id)
         : null;
     if (!request) {
-      setBranding(null);
+      setBranding(
+        salon
+          ? {
+              name: salon.name,
+              logoUrl: salon.logoUrl,
+              phone: salon.phone,
+              address: salon.address,
+            }
+          : null
+      );
       return;
     }
 
     let active = true;
     void request.then((result) => {
-      if (!active || !result) return;
-      setBranding({
-        name: result.name,
-        logoUrl: result.logoUrl,
-        phone: result.phone,
-        address: result.address,
-      });
+      if (!active) return;
+      if (result) {
+        setBranding({
+          name: result.name,
+          logoUrl: result.logoUrl,
+          phone: result.phone,
+          address: result.address,
+        });
+      } else if (salon) {
+        setBranding({
+          name: salon.name,
+          logoUrl: salon.logoUrl,
+          phone: salon.phone,
+          address: salon.address,
+        });
+      }
     });
 
     return () => {
@@ -154,11 +176,14 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
     [studioName, studioAddress].filter(Boolean).join(' ')
   )}`;
 
-  // Link público (/cliente/<slug>) sem login: serviços e horários vêm do
-  // banco pelas RPCs públicas. Logada como dona (prévia do portal), vale o
-  // catálogo da sessão. Sem RPC disponível, cai para o catálogo local e o
-  // agendamento público avisa em vez de fingir que gravou.
-  const isPublicBooking = !salon && Boolean(salonSlug?.trim());
+  // Link público (/cliente/<slug>): serviços, horários e a gravação vêm
+  // do banco pelas RPCs públicas — SEMPRE que há slug, mesmo com a dona
+  // logada no mesmo navegador (aba nova restaura a sessão dela; exigir
+  // "sem login" fazia o agendamento cair no caminho local, mostrar
+  // confirmação e nunca chegar à agenda). "Ver como Cliente" também
+  // abre essa rota, então a prévia se comporta igual ao link real.
+  // Só sem slug (prévia interna) vale o catálogo/gravação da sessão.
+  const isPublicBooking = isPublicPortalBooking(salonSlug);
   const [publicServices, setPublicServices] = useState<ServiceItem[] | null>(null);
   const [publicServicesLoaded, setPublicServicesLoaded] = useState(false);
   const [publicServicesError, setPublicServicesError] = useState(false);
@@ -264,7 +289,9 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
   // abertura/fechamento e pausa configurados pela dona; sem configuração,
   // padrão seg–sáb 9h–18h), cabendo a duração do serviço, sem sobrepor
   // agendamento existente e sem horário passado no dia atual.
-  const effectiveWorkingHours = salon?.workingHours ?? publicWorkingHours ?? null;
+  const effectiveWorkingHours = isPublicBooking
+    ? (publicWorkingHours ?? null)
+    : (salon?.workingHours ?? publicWorkingHours ?? null);
   const busySlotsForDate = isPublicBooking
     ? publicBusySlots.map((slot) => ({
         time: slot.time,
@@ -284,7 +311,9 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
     workingHours: effectiveWorkingHours,
     busy: busySlotsForDate,
   });
-  const effectivePlan = salon?.plan ?? publicPlan;
+  const effectivePlan = isPublicBooking
+    ? (publicPlan ?? salon?.plan)
+    : (salon?.plan ?? publicPlan);
   const portalLockedByPlan = Boolean(
     effectivePlan && !hasFeature(effectivePlan, 'portal_cliente')
   );
@@ -581,7 +610,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
         {activeTab === 'agendar' && (
           <div>
             {portalLockedByPlan ? (
-              salon ? (
+              salon && !isPublicBooking ? (
                 <PlanLockedView
                   feature="portal_cliente"
                   currentPlan={effectivePlan}

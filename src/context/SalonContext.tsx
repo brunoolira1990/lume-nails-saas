@@ -20,7 +20,6 @@ import {
   onAuthStateChange,
   setCurrentSalonId,
   setCurrentUser,
-  getCurrentSalonId,
   fetchUserSalon,
   fetchUserRole,
 } from '../lib/supabase';
@@ -64,7 +63,10 @@ export function SalonContextProvider({ children }: { children: ReactNode }) {
   // superadmin para fora de /admin no intervalo entre o login e a leitura da role.
   const [isRoleLoading, setIsRoleLoading] = useState(true);
 
-  const salonId = getCurrentSalonId();
+  // Reativo: deriva do salão carregado. (Antes lia o global
+  // getCurrentSalonId() durante o render, que não dispara re-render —
+  // o efeito que carrega a agenda podia rodar com id velho/nulo.)
+  const salonId = salon?.id ?? null;
 
   // Carrega sessão existente e o salão do usuário ao montar
   useEffect(() => {

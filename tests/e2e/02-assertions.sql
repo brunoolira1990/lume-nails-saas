@@ -431,4 +431,176 @@ end;
 $$;
 reset role;
 
+
+-- 8) Portal -> agenda (regressão 11/12/2026): o agendamento feito pelo
+--    link público tem que aparecer para a dona logada (mesma leitura da
+--    Agenda do painel), cancelar no painel libera o horário no portal,
+--    agendamento criado no painel ocupa o portal, outra dona não vê e
+--    anon não lê a tabela.
+create temp table e2e_portal_agenda (appointment_id text, dia text, salon_id text);
+grant all on table e2e_portal_agenda to anon, authenticated;
+insert into e2e_portal_agenda (dia, salon_id)
+select (
+  ((now() at time zone 'America/Sao_Paulo')::date
+   + (case when ((1 - extract(isodow from (now() at time zone 'America/Sao_Paulo')::date)::integer + 7) % 7) = 0
+           then 7
+           else ((1 - extract(isodow from (now() at time zone 'America/Sao_Paulo')::date)::integer + 7) % 7) end)
+   + 1)::text
+), id
+from public.salons where slug = 'estudio-teste-amarok';
+set role anon;
+do $$
+declare
+  v_today date := (now() at time zone 'America/Sao_Paulo')::date;
+  v_monday date := v_today + (case when ((1 - extract(isodow from v_today)::integer + 7) % 7) = 0
+                                  then 7 else ((1 - extract(isodow from v_today)::integer + 7) % 7) end);
+  v_tuesday date := v_monday + 1;
+  v_result record;
+begin
+  select * into v_result from public.public_book_appointment(
+    'estudio-teste-amarok', 'Cliente Portal Agenda', '11944443333',
+    array['srv-pt-45'], v_tuesday::text, '09:00', '');
+  if v_result.appointment_id is null then
+    raise exception 'FALHOU portal nao gravou (secao 8)';
+  end if;
+  update e2e_portal_agenda set appointment_id = v_result.appointment_id;
+  raise notice 'PASS portal gravou para a agenda';
+end;
+$$;
+reset role;
+
+-- Dona logada lê exatamente como a Agenda (select por salon_id)
+select set_config('test.uid', '11111111-1111-1111-1111-111111111111', false);
+set role authenticated;
+do $$
+declare
+  v_row record;
+  v_salon_id text;
+begin
+  select salon_id into v_salon_id from e2e_portal_agenda;
+  select a.* into v_row
+  from public.agendamentos a
+  join e2e_portal_agenda e on e.appointment_id = a.id::text
+  where a.salon_id::text = v_salon_id;
+  if v_row.id is null then
+    raise exception 'FALHOU agendamento do portal nao aparece para a dona';
+  end if;
+  if v_row.clientname <> 'Cliente Portal Agenda'
+     or v_row.time <> '09:00'
+     or v_row.date <> (select dia from e2e_portal_agenda)
+     or v_row.totalprice <> 55
+     or v_row.status <> 'agendado'
+     or v_row.servicenames ->> 0 <> 'Serviço Só PT' then
+    raise exception 'FALHOU campos da agenda: % % % % % %',
+      v_row.clientname, v_row.date, v_row.time, v_row.totalprice,
+      v_row.status, v_row.servicenames;
+  end if;
+  raise notice 'PASS agenda da dona lista o agendamento do portal';
+end;
+$$;
+
+-- Cancelar no painel (update de status) libera o horário no portal
+update public.agendamentos a
+set status = 'cancelado'
+from e2e_portal_agenda e
+where a.id::text = e.appointment_id;
+reset role;
+set role anon;
+do $$
+declare
+  v_count integer;
+  v_dia text := (select dia from e2e_portal_agenda);
+  v_result record;
+begin
+  select count(*) into v_count
+  from public.public_salon_busy_slots('estudio-teste-amarok', v_dia)
+  where slot_time = '09:00';
+  if v_count <> 0 then
+    raise exception 'FALHOU cancelado continua ocupando o portal';
+  end if;
+  -- E dá para reagendar no mesmo horário
+  select * into v_result from public.public_book_appointment(
+    'estudio-teste-amarok', 'Cliente Portal Agenda', '11944443333',
+    array['srv-pt-45'], v_dia, '09:00', '');
+  if v_result.appointment_id is null then
+    raise exception 'FALHOU reagendar apos cancelar';
+  end if;
+  update e2e_portal_agenda set appointment_id = v_result.appointment_id;
+  raise notice 'PASS cancelar no painel libera e reagenda no portal';
+end;
+$$;
+reset role;
+
+-- Agendamento criado no painel (insert direto da dona, ficha antes)
+select set_config('test.uid', '11111111-1111-1111-1111-111111111111', false);
+set role authenticated;
+do $$
+declare
+  v_salon_id text;
+  v_dia text := (select dia from e2e_portal_agenda);
+  v_client_id text := gen_random_uuid()::text;
+begin
+  select salon_id into v_salon_id from e2e_portal_agenda;
+  insert into public.clientes (id, salon_id, name, nome, phone, telefone)
+  values (v_client_id, v_salon_id, 'Cliente Painel', 'Cliente Painel',
+          '11933332222', '11933332222');
+  insert into public.agendamentos (
+    id, salon_id, clientid, cliente_id, clientname, clientphone,
+    serviceids, servicenames, date, time, data_hora_inicio, data_hora_fim,
+    durationminutes, totalprice, valor_total, status, notes,
+    paymentmethod, paid
+  ) values (
+    gen_random_uuid()::text, v_salon_id, v_client_id, v_client_id::uuid,
+    'Cliente Painel', '11933332222',
+    '["srv-pt-45"]'::jsonb, '["Serviço Só PT"]'::jsonb, v_dia, '11:00',
+    ((v_dia || ' 11:00')::timestamp at time zone 'America/Sao_Paulo'),
+    ((v_dia || ' 11:45')::timestamp at time zone 'America/Sao_Paulo'),
+    45, 55, 55, 'agendado', '', 'pendente', false
+  );
+  raise notice 'PASS painel gravou agendamento';
+end;
+$$;
+reset role;
+set role anon;
+do $$
+declare
+  v_count integer;
+  v_dia text := (select dia from e2e_portal_agenda);
+begin
+  select count(*) into v_count
+  from public.public_salon_busy_slots('estudio-teste-amarok', v_dia)
+  where slot_time = '11:00';
+  if v_count <> 1 then
+    raise exception 'FALHOU agendamento do painel nao ocupa o portal';
+  end if;
+  begin
+    perform * from public.agendamentos limit 1;
+    raise exception 'FALHOU anon leu agendamentos direto';
+  exception when insufficient_privilege then
+    null; -- esperado
+  end;
+  raise notice 'PASS painel ocupa o portal e anon nao le a agenda';
+end;
+$$;
+reset role;
+
+-- Outra dona não enxerga o agendamento deste estúdio
+select set_config('test.uid', '22222222-2222-2222-2222-222222222222', false);
+set role authenticated;
+do $$
+declare
+  v_count integer;
+begin
+  select count(*) into v_count
+  from public.agendamentos a
+  join e2e_portal_agenda e on e.appointment_id = a.id::text;
+  if v_count <> 0 then
+    raise exception 'FALHOU outra dona viu agendamento alheio';
+  end if;
+  raise notice 'PASS outra dona nao ve a agenda alheia';
+end;
+$$;
+reset role;
+drop table e2e_portal_agenda;
+
 select 'E2E OK' as resultado;
