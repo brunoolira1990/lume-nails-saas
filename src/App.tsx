@@ -1299,33 +1299,34 @@ function AppContent() {
             </div>
           )}
 
-          {/* Quick Notice Banner inside Manicure Panel */}
-          <div className="bg-white border-b border-[#E3DFFD]/60 py-2 px-4 sm:px-6 lg:px-8 text-xs text-stone-600 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>
-                <strong>
-                  {impersonatedSalon ? 'Visualizando' : 'Sessão Ativa'} (
-                  {impersonatedSalon?.nome || salon?.name || 'Lume Pro'}):
-                </strong>{' '}
-                Gerenciamento protegido de agenda, clientes e caixa.
-              </span>
-            </div>
-            <div className="flex items-center gap-3">
-              <button
-                onClick={handleShareClientLink}
-                className="text-[#7C3AED] hover:text-[#6D28D9] font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>Compartilhar Link da Cliente</span>
-              </button>
-              <span className="text-stone-300">|</span>
-              <button
-                onClick={() => changeViewMode('client_portal')}
-                className="text-stone-600 hover:text-stone-900 font-semibold underline cursor-pointer"
-              >
-                Ver como Cliente →
-              </button>
+          {/* Faixa de sessão: status + atalhos do portal (nome/plano já estão no cabeçalho) */}
+          <div className="bg-white border-b border-[#E3DFFD]/60 px-4 sm:px-6 lg:px-8 text-xs text-stone-600">
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-1.5 py-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2 h-2 shrink-0 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span className="truncate">
+                  <strong className="text-stone-800">
+                    {impersonatedSalon ? 'Visualizando estúdio' : 'Sessão ativa'}
+                  </strong>
+                  <span className="hidden sm:inline"> · Gerenciamento protegido de agenda, clientes e caixa.</span>
+                </span>
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                <button
+                  onClick={handleShareClientLink}
+                  className="text-[#7C3AED] hover:text-[#6D28D9] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <Share2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Compartilhar Link da Cliente</span>
+                </button>
+                <span className="text-stone-300">|</span>
+                <button
+                  onClick={() => changeViewMode('client_portal')}
+                  className="text-stone-600 hover:text-stone-900 font-semibold underline cursor-pointer whitespace-nowrap"
+                >
+                  Ver como Cliente →
+                </button>
+              </div>
             </div>
           </div>
 
