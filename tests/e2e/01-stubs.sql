@@ -3,6 +3,7 @@
 --   01-stubs.sql -> 20261211_trial_7_dias.sql
 --   -> 20261211_horarios_funcionamento.sql
 --   -> 20261212_planos_personalizado.sql -> 20261212_lembretes.sql
+--   -> 20261212000003_portal_publico_correcao.sql
 --   -> 02-assertions.sql
 -- Nunca rode isto em produção: é só o esqueleto de teste.
 

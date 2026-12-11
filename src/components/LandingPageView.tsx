@@ -193,7 +193,7 @@ const FAQS: LandingFaq[] = [
   {
     question: 'Como funciona o teste grátis de 7 dias?',
     answer:
-      'Você cria sua conta aqui no site, sem cartão de crédito, e usa o sistema por 7 dias no seu estúdio. Se quiser continuar depois do teste, assina o plano que preferir pelo site ou pelo WhatsApp — seus dados ficam salvos. Se não quiser, é só não assinar: nada é cobrado.',
+      'Você cria sua conta aqui no site e usa o sistema por 7 dias no seu estúdio. Depois dos 7 dias, você assina só se quiser continuar — pelo site ou pelo WhatsApp, com seus dados salvos. Se não quiser, é só não assinar.',
   },
   {
     question: 'Como começo a usar no meu estúdio?',
@@ -459,7 +459,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             <h1 className="mt-6 text-5xl font-extrabold leading-[1.05] tracking-tight text-zinc-950 lg:text-6xl">
               O sistema definitivo para o seu{' '}
               <span className="bg-gradient-to-r from-purple-600 to-purple-900 bg-clip-text text-transparent">
-                estúdio de beleza
+                {' estúdio de beleza'}
               </span>
               .
             </h1>
@@ -490,7 +490,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               </CheckoutButton>
             </div>
             <p className="mt-3 text-xs text-zinc-500">
-              Teste sem cartão de crédito. Depois dos 7 dias, você assina só se quiser continuar.
+              Depois dos 7 dias, você assina só se quiser continuar.
             </p>
 
             <button
@@ -779,7 +779,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             </h2>
             <p className="mt-4 text-base leading-relaxed text-zinc-600">
               Planos para acompanhar o momento do seu negócio. Teste o Básico, o Pro ou o
-              Premium grátis por 7 dias, sem cartão — ou monte o Personalizado com a gente.
+              Premium grátis por 7 dias — depois, você assina só se quiser continuar. Ou monte o Personalizado com a gente.
             </p>
           </div>
 
@@ -972,8 +972,8 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               Pronto para deixar o seu estúdio no piloto automático?
             </h2>
             <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-purple-100">
-              Comece com 7 dias grátis, sem cartão, e organize agenda, clientes e financeiro em
-              um só lugar. Seu estúdio pronto para atender melhor.
+              Comece com 7 dias grátis e organize agenda, clientes e financeiro em um só
+              lugar. Depois, você assina só se quiser continuar.
             </p>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <Button

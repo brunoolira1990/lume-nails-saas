@@ -5,9 +5,10 @@ import type { StartTrialInput, StartTrialResult } from '../lib/supabase';
 import { SALES_WHATSAPP, TRIAL_DAYS, TRIAL_PLAN_LABELS, type TrialPlan } from '../lib/trial';
 import { PLAN_FEATURES, PLAN_LABELS, featuresForPlan, personalizadoWhatsAppUrl } from '../lib/plans';
 import { STUDIO_SEGMENTS, type StudioSegment } from '../lib/serviceCategories';
+import { friendlySignUpError } from '../lib/authErrors';
 
 /**
- * Cadastro do teste grátis de 7 dias (sem cartão).
+ * Cadastro do teste grátis de 7 dias.
  *
  * Dois modos:
  * - `signup`: visitante da landing cria a conta (e-mail + senha) e o
@@ -171,11 +172,16 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
       });
 
       if (error) {
-        const message = String(error.message ?? '').toLowerCase();
+        setErrorMessage(friendlySignUpError(error));
+        return;
+      }
+
+      // E-mail já cadastrado: o Supabase pode responder sem erro, mas com
+      // a lista de identidades vazia (para não vazar quem tem conta).
+      const identities = data?.user?.identities;
+      if (Array.isArray(identities) && identities.length === 0) {
         setErrorMessage(
-          message.includes('already registered') || message.includes('already exists')
-            ? 'Este e-mail já tem cadastro. Entre com sua senha — se o seu estúdio ainda não foi criado, o teste começa logo após o login.'
-            : 'Não foi possível criar sua conta. Confira o e-mail e a senha e tente novamente.'
+          'Este e-mail já tem cadastro. Entre com sua senha — se o seu estúdio ainda não foi criado, o teste começa logo após o login.'
         );
         return;
       }
@@ -224,7 +230,7 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
             <p className="mt-2 text-sm leading-relaxed text-stone-600">
               Enviamos um link de confirmação para <strong>{email}</strong>. Depois de
               confirmar, entre com seu e-mail e senha que o seu teste grátis de {TRIAL_DAYS}{' '}
-              dias começa na hora — sem cartão.
+              dias começa na hora.
             </p>
             <button
               onClick={() => {
@@ -249,8 +255,8 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
                 {mode === 'complete' ? 'Crie o seu estúdio' : 'Teste o Lume Nails grátis'}
               </h2>
               <p className="text-xs text-stone-500 mt-1">
-                Agenda, clientes e financeiro do seu estúdio de beleza por {TRIAL_DAYS} dias,
-                sem cartão de crédito. Depois, você assina só se quiser continuar.
+                Agenda, clientes e financeiro do seu estúdio de beleza por {TRIAL_DAYS} dias.
+                Depois, você assina só se quiser continuar.
               </p>
             </div>
 
@@ -396,7 +402,7 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
                   {featuresForPlan(plan)
                     .map((feature) => PLAN_FEATURES[feature].label)
                     .join(', ')}
-                  . Sem cartão — o valor só vale se assinar depois.
+                  . O valor só vale se você assinar depois dos 7 dias.
                 </p>
                 <p className="mt-1 text-[11px] text-stone-400">
                   Quer o sistema adaptado ao seu estúdio? O plano Personalizado é sob
@@ -427,8 +433,8 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
               </button>
 
               <p className="text-center text-[11px] leading-relaxed text-stone-400">
-                Sem cartão e sem compromisso. Seus dados ficam salvos se você decidir assinar
-                depois pelo WhatsApp ou pelo plano escolhido.
+                Sem compromisso: depois dos 7 dias, você assina só se quiser continuar. Seus
+                dados ficam salvos se você decidir assinar depois.
               </p>
 
               {mode === 'signup' && (

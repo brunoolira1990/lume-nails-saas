@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { newId } from '../lib/ids';
 import {
   DollarSign,
   TrendingUp,
@@ -87,7 +88,7 @@ export const FinancialView: React.FC<FinancialViewProps> = ({
     if (!description.trim()) return;
 
     const newTx: Transaction = {
-      id: 'tx-' + Date.now(),
+      id: newId(),
       date: todayStr,
       time: new Date().toTimeString().substring(0, 5),
       type,

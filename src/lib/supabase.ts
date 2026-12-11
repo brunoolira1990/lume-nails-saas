@@ -92,7 +92,7 @@ export async function signInWithPassword(email: string, password: string) {
 
 /**
  * Cadastro direto da dona do estúdio para o teste grátis de 7 dias.
- * Sem cartão: só e-mail e senha. Se a confirmação de e-mail estiver ativa
+ * Só e-mail e senha. Se a confirmação de e-mail estiver ativa
  * no Supabase Auth, a resposta vem sem sessão — nesse caso o salão em
  * teste é criado logo após o primeiro login (ver `startTrial`).
  */
@@ -324,6 +324,28 @@ export interface PublicBusySlot {
   durationMinutes: number;
 }
 
+/** Linha da RPC pública -> serviço do portal (aceita grafia pt e en). */
+export function mapPublicServiceRow(row: DbRow): ServiceItem {
+  const active = readDbValue(row, ['active', 'ativo']);
+  return {
+    id: readDbString(row, ['id']) ?? '',
+    name: readDbString(row, ['name', 'nome']) ?? '',
+    category: readDbString(row, ['category', 'categoria']) ?? 'outros',
+    price: Number(readDbValue(row, ['price', 'preco']) ?? 0),
+    durationMinutes: Number(
+      readDbValue(row, [
+        'duration_minutes',
+        'durationminutes',
+        'duracao_minutos',
+        'duracao',
+      ]) ?? 60
+    ),
+    description: readDbString(row, ['description', 'descricao']) ?? '',
+    active: active === undefined || active === null ? true : Boolean(active),
+    popular: Boolean(readDbValue(row, ['popular'])),
+  };
+}
+
 export async function fetchPublicSalonServices(
   salonSlug: string
 ): Promise<ServiceItem[] | null> {
@@ -339,18 +361,9 @@ export async function fetchPublicSalonServices(
       return null;
     }
     if (!Array.isArray(data)) return null;
-    return data.map((row: DbRow) => ({
-      id: readDbString(row, ['id']) ?? '',
-      name: readDbString(row, ['name', 'nome']) ?? '',
-      category: readDbString(row, ['category', 'categoria']) ?? 'outros',
-      price: Number(readDbValue(row, ['price', 'preco']) ?? 0),
-      durationMinutes: Number(
-        readDbValue(row, ['duration_minutes', 'durationminutes', 'duracao']) ?? 60
-      ),
-      description: readDbString(row, ['description', 'descricao']) ?? '',
-      active: true,
-      popular: Boolean(readDbValue(row, ['popular'])),
-    })).filter((service) => service.id && service.name);
+    return data
+      .map((row: DbRow) => mapPublicServiceRow(row))
+      .filter((service) => service.id && service.name);
   } catch (error) {
     console.warn('Aviso: falha ao carregar serviços públicos.', error);
     return null;
@@ -691,39 +704,78 @@ function mapSalonFromDb(r: DbRow): Salon {
   };
 }
 
-function mapAppointmentFromDb(r: any): Appointment {
+export function mapAppointmentFromDb(r: any): Appointment {
+  // Banco real (pt): data_hora_inicio/data_hora_fim, cliente_id, servico_id,
+  // valor_total. Grafia antiga (en): date/time/clientid/serviceids/...
+  const startRaw = r.data_hora_inicio || r.dataHoraInicio || null;
+  const start = startRaw ? new Date(startRaw) : null;
+  const startValid = start && !Number.isNaN(start.getTime()) ? start : null;
+  const endRaw = r.data_hora_fim || null;
+  const end = endRaw ? new Date(endRaw) : null;
+  const durationFromRange =
+    startValid && end && !Number.isNaN(end.getTime())
+      ? Math.max(Math.round((end.getTime() - startValid.getTime()) / 60000), 0)
+      : 0;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const dateFromStart = startValid
+    ? `${startValid.getFullYear()}-${pad(startValid.getMonth() + 1)}-${pad(startValid.getDate())}`
+    : '';
+  const timeFromStart = startValid
+    ? `${pad(startValid.getHours())}:${pad(startValid.getMinutes())}`
+    : '';
+  const serviceIds = Array.isArray(r.serviceids)
+    ? r.serviceids
+    : Array.isArray(r.serviceIds)
+      ? r.serviceIds
+      : r.servico_id
+        ? [String(r.servico_id)]
+        : [];
   return {
     id: r.id,
     salonId: r.salon_id || r.salonId || '',
-    clientId: r.clientid || r.clientId || '',
-    clientName: r.clientname || r.clientName || '',
-    clientPhone: r.clientphone || r.clientPhone || '',
-    serviceIds: Array.isArray(r.serviceids) ? r.serviceids : (Array.isArray(r.serviceIds) ? r.serviceIds : []),
+    clientId: r.clientid || r.clientId || r.cliente_id || '',
+    clientName: r.clientname || r.clientName || r.nome_cliente || '',
+    clientPhone: r.clientphone || r.clientPhone || r.telefone_cliente || '',
+    serviceIds,
     serviceNames: Array.isArray(r.servicenames) ? r.servicenames : (Array.isArray(r.serviceNames) ? r.serviceNames : []),
-    date: r.date,
-    time: r.time,
-    durationMinutes: Number(r.durationminutes || r.durationMinutes || 60),
-    totalPrice: Number(r.totalprice || r.totalPrice || 0),
+    date: r.date || dateFromStart,
+    time: r.time || timeFromStart,
+    durationMinutes: Number(r.durationminutes || r.durationMinutes || durationFromRange || 60),
+    totalPrice: Number(r.totalprice || r.totalPrice || r.valor_total || 0),
     status: (r.status || 'agendado') as AppointmentStatus,
-    notes: r.notes || '',
-    paymentMethod: (r.paymentmethod || r.paymentMethod || 'pendente') as PaymentMethod,
-    paid: Boolean(r.paid),
+    notes: r.notes || r.observacoes || '',
+    paymentMethod: (r.paymentmethod || r.paymentMethod || r.forma_pagamento || 'pendente') as PaymentMethod,
+    paid: Boolean(r.paid ?? r.pago),
   };
 }
 
-function mapAppointmentToDb(a: Appointment): any {
+export function mapAppointmentToDb(a: Appointment): any {
+  // Grava nas duas grafias: a tabela real usa cliente_id/servico_id/
+  // valor_total/data_hora_inicio; o restante do app lê date/time/etc.
+  const start = a.date && a.time ? new Date(`${a.date}T${a.time}:00-03:00`) : null;
+  const end =
+    start && !Number.isNaN(start.getTime())
+      ? new Date(start.getTime() + Math.max(a.durationMinutes || 60, 1) * 60000)
+      : null;
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   return {
     id: a.id,
     salon_id: currentSalonId || a.salonId || null,
     clientid: a.clientId,
+    cliente_id: uuidPattern.test(a.clientId || '') ? a.clientId : null,
     clientname: a.clientName,
     clientphone: a.clientPhone,
     serviceids: a.serviceIds,
+    servico_id:
+      a.serviceIds.find((id) => uuidPattern.test(id || '')) ?? null,
     servicenames: a.serviceNames,
     date: a.date,
     time: a.time,
+    data_hora_inicio: start ? start.toISOString() : null,
+    data_hora_fim: end ? end.toISOString() : null,
     durationminutes: a.durationMinutes,
     totalprice: a.totalPrice,
+    valor_total: a.totalPrice,
     status: a.status,
     notes: a.notes,
     paymentmethod: a.paymentMethod,
@@ -731,24 +783,25 @@ function mapAppointmentToDb(a: Appointment): any {
   };
 }
 
-function mapClientFromDb(r: any): Client {
+export function mapClientFromDb(r: any): Client {
   let allergiesArray: string[] = [];
-  if (Array.isArray(r.allergies)) {
-    allergiesArray = r.allergies;
-  } else if (typeof r.allergies === 'string' && r.allergies.trim() && r.allergies !== 'Nenhuma') {
-    allergiesArray = r.allergies.split(',').map((s: string) => s.trim());
+  const allergiesRaw = r.allergies ?? r.alergias;
+  if (Array.isArray(allergiesRaw)) {
+    allergiesArray = allergiesRaw;
+  } else if (typeof allergiesRaw === 'string' && allergiesRaw.trim() && allergiesRaw !== 'Nenhuma') {
+    allergiesArray = allergiesRaw.split(',').map((s: string) => s.trim());
   }
 
   return {
     id: r.id,
     salonId: r.salon_id || r.salonId || '',
-    name: r.name,
-    phone: r.phone,
+    name: r.name || r.nome || '',
+    phone: r.phone || r.telefone || r.whatsapp || '',
     instagram: r.instagram || undefined,
     email: r.email || undefined,
-    birthDate: r.birthdate || r.birthDate || undefined,
+    birthDate: r.birthdate || r.birthDate || r.data_nascimento || undefined,
     allergies: allergiesArray,
-    notes: r.notes || '',
+    notes: r.notes || r.observacoes || '',
     preferredNailShape: (r.preferrednailshape || r.preferredNailShape || 'amendoada') as any,
     preferredColors: r.preferredcolors || r.preferredColors || '',
     cuticleType: (r.cuticletype || r.cuticleType || 'normal') as any,
@@ -756,21 +809,25 @@ function mapClientFromDb(r: any): Client {
     totalSpent: Number(r.totalspent || r.totalSpent || 0),
     appointmentsCount: Number(r.appointmentscount || r.appointmentsCount || 0),
     lastVisit: r.lastvisit || r.lastVisit || undefined,
-    createdAt: r.createdat || r.createdAt || new Date().toISOString().split('T')[0],
+    createdAt: r.createdat || r.createdAt || r.created_at || new Date().toISOString().split('T')[0],
   };
 }
 
-function mapClientToDb(c: Client): any {
+export function mapClientToDb(c: Client): any {
   return {
     id: c.id,
     salon_id: currentSalonId || c.salonId || null,
     name: c.name,
+    nome: c.name,
     phone: c.phone,
+    telefone: c.phone,
     instagram: c.instagram || null,
     email: c.email || null,
     birthdate: c.birthDate || null,
+    data_nascimento: c.birthDate || null,
     allergies: c.allergies && c.allergies.length > 0 ? c.allergies.join(', ') : 'Nenhuma',
     notes: c.notes || '',
+    observacoes: c.notes || '',
     preferrednailshape: c.preferredNailShape || 'amendoada',
     cuticletype: c.cuticleType || 'normal',
     totalspent: c.totalSpent || 0,
@@ -780,30 +837,41 @@ function mapClientToDb(c: Client): any {
   };
 }
 
-function mapServiceFromDb(r: any): ServiceItem {
+export function mapServiceFromDb(r: any): ServiceItem {
+  // Banco real (pt): nome/categoria/preco/duracao_minutos/descricao/ativo.
   return {
     id: r.id,
     salonId: r.salon_id || r.salonId || '',
-    name: r.name,
-    category: r.category,
-    price: Number(r.price),
-    durationMinutes: Number(r.durationminutes || r.durationMinutes || 60),
-    description: r.description || '',
-    active: r.active !== false,
+    name: r.name || r.nome || '',
+    category: r.category || r.categoria || 'outros',
+    price: Number(r.price ?? r.preco ?? 0),
+    durationMinutes: Number(
+      r.durationminutes ?? r.durationMinutes ?? r.duracao_minutos ?? r.duracao ?? 60
+    ),
+    description: r.description || r.descricao || '',
+    active: (r.active ?? r.ativo) !== false,
     popular: Boolean(r.popular),
   };
 }
 
-function mapServiceToDb(s: ServiceItem): any {
+export function mapServiceToDb(s: ServiceItem): any {
+  // As duas grafias: sem as colunas pt a gravação era recusada pelo banco
+  // real e o serviço nunca saía do navegador da dona.
   return {
     id: s.id,
     salon_id: currentSalonId || s.salonId || null,
     name: s.name,
+    nome: s.name,
     category: s.category,
+    categoria: s.category,
     price: s.price,
+    preco: s.price,
     durationminutes: s.durationMinutes,
+    duracao_minutos: s.durationMinutes,
     description: s.description,
+    descricao: s.description,
     active: s.active,
+    ativo: s.active,
     popular: s.popular,
   };
 }
@@ -891,7 +959,7 @@ export const db = {
   async fetchAppointments(salonIdOverride?: string | null): Promise<Appointment[] | null> {
     if (!supabase) return null;
     try {
-      let query = supabase.from('agendamentos').select('*').order('date', { ascending: true });
+      let query = supabase.from('agendamentos').select('*').order('created_at', { ascending: true });
       query = withSalonFilter(query, resolveSalonFilter(salonIdOverride));
       const { data, error } = await query;
       if (error) {
@@ -936,7 +1004,7 @@ export const db = {
   async fetchClients(salonIdOverride?: string | null): Promise<Client[] | null> {
     if (!supabase) return null;
     try {
-      let query = supabase.from('clientes').select('*').order('name', { ascending: true });
+      let query = supabase.from('clientes').select('*').order('nome', { ascending: true });
       query = withSalonFilter(query, resolveSalonFilter(salonIdOverride));
       const { data, error } = await query;
       if (error) {
@@ -981,7 +1049,7 @@ export const db = {
   async fetchServices(salonIdOverride?: string | null): Promise<ServiceItem[] | null> {
     if (!supabase) return null;
     try {
-      let query = supabase.from('servicos').select('*').order('price', { ascending: true });
+      let query = supabase.from('servicos').select('*').order('preco', { ascending: true });
       query = withSalonFilter(query, resolveSalonFilter(salonIdOverride));
       const { data, error } = await query;
       if (error) {
@@ -1000,7 +1068,25 @@ export const db = {
     try {
       const payload = mapServiceToDb(service);
       const { error } = await supabase.from('servicos').upsert(payload);
-      return !error;
+      if (!error) return true;
+      console.warn('Supabase saveService error:', error.message);
+      // Banco ainda sem as colunas novas (migração pendente): tenta só com
+      // as colunas pt que já existem, para o portal enxergar o serviço.
+      const ptPayload = {
+        id: payload.id,
+        salon_id: payload.salon_id,
+        nome: payload.nome,
+        preco: payload.preco,
+        duracao_minutos: payload.duracao_minutos,
+        ativo: payload.ativo,
+      };
+      const { error: retryError } = await supabase
+        .from('servicos')
+        .upsert(ptPayload);
+      if (retryError) {
+        console.warn('Supabase saveService retry error:', retryError.message);
+      }
+      return !retryError;
     } catch (err) {
       console.warn('Supabase saveService error:', err);
       return false;
@@ -1224,7 +1310,7 @@ export const db = {
 export async function checkSupabaseConnection(): Promise<boolean> {
   if (!supabase) return false;
   try {
-    const { error } = await supabase.from('servicos').select('id', { count: 'exact', head: true });
+    const { error } = await supabase.rpc('public_salon_plan', { p_slug: '' });
     return !error;
   } catch {
     return false;

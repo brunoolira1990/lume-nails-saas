@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { newId } from '../lib/ids';
 import { X, Calendar, Clock, DollarSign, User, Plus, Sparkles, Check, Phone } from 'lucide-react';
 import { Appointment, Client, ServiceItem, PaymentMethod, AppointmentStatus } from '../types';
 import { formatCurrency } from '../utils/formatters';
@@ -78,7 +79,7 @@ export const AppointmentModal: React.FC<AppointmentModalProps> = ({
 
     if (isNewClient) {
       if (!newClientName.trim()) return;
-      clientId = 'cli-' + Date.now();
+      clientId = newId();
       clientName = newClientName.trim();
       clientPhone = newClientPhone.trim() || '(11) 99999-0000';
       newClientData = {
@@ -98,7 +99,7 @@ export const AppointmentModal: React.FC<AppointmentModalProps> = ({
     const serviceNames = selectedServices.map((s) => s.name);
 
     const updatedAppointment: Appointment = {
-      id: appointmentToEdit?.id || 'apt-' + Date.now(),
+      id: appointmentToEdit?.id || newId(),
       clientId,
       clientName,
       clientPhone,

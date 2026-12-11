@@ -381,4 +381,54 @@ begin
 end;
 $$;
 
+-- 7) Portal anônimo (correção 11/12): serviço gravado só nas colunas pt
+--    (nome/preco/duracao_minutos/ativo, como no banco real) aparece para
+--    anon, agenda até a confirmação, conflito barra e anon não lê tabela.
+insert into public.servicos (id, salon_id, nome, preco, duracao_minutos, ativo)
+select 'srv-pt-45', id, 'Serviço Só PT', 55, 45, true
+from public.salons where slug = 'estudio-teste-amarok';
+
+set role anon;
+do $$
+declare
+  v_count integer;
+  v_today date := (now() at time zone 'America/Sao_Paulo')::date;
+  v_monday date := v_today + (case when ((1 - extract(isodow from v_today)::integer + 7) % 7) = 0
+                                  then 7 else ((1 - extract(isodow from v_today)::integer + 7) % 7) end);
+  v_result record;
+begin
+  select count(*) into v_count
+  from public.public_salon_services('estudio-teste-amarok')
+  where name = 'Serviço Só PT' and price = 55 and duration_minutes = 45;
+  if v_count <> 1 then
+    raise exception 'FALHOU anon nao viu servico pt (count=%)', v_count;
+  end if;
+
+  select * into v_result from public.public_book_appointment(
+    'estudio-teste-amarok', 'Cliente Anonima Teste', '11966665555',
+    array['srv-pt-45'], v_monday::text, '14:00', '');
+  if v_result.appointment_id is null or v_result.total_price <> 55 then
+    raise exception 'FALHOU agendamento anonimo nao gravou';
+  end if;
+
+  begin
+    perform * from public.public_book_appointment(
+      'estudio-teste-amarok', 'Outra Cliente Teste', '11955554444',
+      array['srv-pt-45'], v_monday::text, '14:15', '');
+    raise exception 'FALHOU conflito nao barrou agendamento anonimo';
+  exception when others then
+    if sqlerrm like 'FALHOU%' then raise; end if;
+  end;
+
+  begin
+    perform * from public.clientes limit 1;
+    raise exception 'FALHOU anon leu tabela clientes direto';
+  exception when insufficient_privilege then
+    null; -- esperado: anon só usa RPC pública
+  end;
+  raise notice 'PASS portal anonimo: servicos pt, agendamento, conflito, sem leitura direta';
+end;
+$$;
+reset role;
+
 select 'E2E OK' as resultado;

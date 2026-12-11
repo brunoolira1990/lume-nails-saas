@@ -19,10 +19,10 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   alt = 'Lume Nails',
 }) => {
   const sizeClasses = {
-    sm: 'h-10 sm:h-11 w-auto max-w-[140px]',
-    md: 'h-13 sm:h-15 w-auto max-w-[180px]',
-    lg: 'h-16 sm:h-20 w-auto max-w-[220px]',
-    hero: 'h-24 sm:h-32 w-auto max-w-[300px]',
+    sm: 'h-10 sm:h-11 w-auto max-w-[170px]',
+    md: 'h-13 sm:h-15 w-auto max-w-[220px]',
+    lg: 'h-16 sm:h-20 w-auto max-w-[270px]',
+    hero: 'h-24 sm:h-32 w-auto max-w-[360px]',
   };
 
   const customLogo = src?.trim() ?? '';

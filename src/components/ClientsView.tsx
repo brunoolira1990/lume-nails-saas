@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { newId } from '../lib/ids';
 import {
   Users,
   Search,
@@ -92,7 +93,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       .filter(Boolean);
 
     const clientData: Client = {
-      id: clientToEdit ? clientToEdit.id : 'cli-' + Date.now(),
+      id: clientToEdit ? clientToEdit.id : newId(),
       name: name.trim(),
       phone: phone.trim() || '(11) 99999-9999',
       instagram: instagram.trim() || undefined,

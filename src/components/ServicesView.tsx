@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { newId } from '../lib/ids';
 import { Sparkles, Plus, Clock, DollarSign, Edit2, Trash2, Check, X } from 'lucide-react';
 import { ServiceItem } from '../types';
 import {
@@ -78,7 +79,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
     if (!name.trim()) return;
 
     const newSvc: ServiceItem = {
-      id: serviceToEdit ? serviceToEdit.id : 'srv-' + Date.now(),
+      id: serviceToEdit ? serviceToEdit.id : newId(),
       name: name.trim(),
       category: category.trim().toLowerCase() || 'outros',
       price: Number(price),

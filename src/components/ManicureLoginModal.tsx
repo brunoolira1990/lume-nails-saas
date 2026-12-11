@@ -170,7 +170,7 @@ export const ManicureLoginModal: React.FC<ManicureLoginModalProps> = ({
               }}
               className="font-bold text-[#7C3AED] underline-offset-4 hover:underline cursor-pointer"
             >
-              Testar 7 dias grátis, sem cartão
+              Testar 7 dias grátis
             </button>
           </p>
         )}

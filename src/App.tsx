@@ -63,6 +63,7 @@ import {
   enqueueReminders,
 } from './lib/supabase';
 import type { AdminSalon } from './lib/admin';
+import { ensureUuid, isUuid, newId } from './lib/ids';
 import {
   CheckCircle2,
   RotateCcw,
@@ -210,7 +211,38 @@ function AppContent() {
 
           setAppointments(remoteApts || []);
           setClients(remoteClients || []);
-          if (remoteServices && remoteServices.length > 0) setServices(remoteServices);
+          if (remoteServices && remoteServices.length > 0) {
+            setServices(remoteServices);
+          } else if (remoteServices && salonId) {
+            // Banco sem serviços, mas o painel tem o catálogo local: é o
+            // estúdio criado antes da correção (a gravação era recusada e
+            // o portal público vinha vazio). Sobe o catálogo local com
+            // IDs UUID para a cliente enxergar os serviços pelo link.
+            const localServices = (() => {
+              try {
+                const saved = localStorage.getItem('kethelin_services_v2');
+                return saved ? (JSON.parse(saved) as ServiceItem[]) : services;
+              } catch {
+                return services;
+              }
+            })();
+            const repaired = (localServices.length > 0 ? localServices : INITIAL_SERVICES).map(
+              (service) => ({
+                ...service,
+                id: ensureUuid(service.id),
+                salonId,
+              })
+            );
+            const results = await Promise.all(
+              repaired.map((service) => db.saveService(service))
+            );
+            if (results.every(Boolean)) {
+              setServices(repaired);
+            } else {
+              console.warn('Não foi possível subir os serviços locais para o banco.');
+              setServices(repaired);
+            }
+          }
           setTransactions(remoteTxs || []);
           setPolishes(remotePolishes || []);
         }
@@ -352,15 +384,22 @@ function AppContent() {
     const suggested = suggestedServicesForSegment(segment);
     const seed = suggested.length > 0 ? suggested : INITIAL_SERVICES;
     const currentSalonId = getCurrentSalonId();
+    // IDs UUID: a tabela servicos recusa ids de texto ('srv-...').
     const seededServices = seed.map((service) => ({
       ...service,
-      id: currentSalonId ? `${service.id}-${currentSalonId.slice(0, 8)}` : service.id,
+      id: newId(),
       salonId: currentSalonId || '',
     }));
     setServices(seededServices);
-    seededServices.forEach((service) => {
-      void db.saveService(service);
-    });
+    void Promise.all(seededServices.map((service) => db.saveService(service))).then(
+      (results) => {
+        if (!results.every(Boolean)) {
+          showToast(
+            'Seu estúdio foi criado, mas os serviços de exemplo não foram salvos no servidor. Abra a aba Serviços e salve um serviço para o link da cliente funcionar.'
+          );
+        }
+      }
+    );
     showToast(
       suggested.length > 0
         ? 'Teste grátis ativado! Deixamos serviços de exemplo do seu segmento — ajuste nomes e preços na aba Serviços.'
@@ -589,7 +628,7 @@ function AppContent() {
     if (blockIfImpersonating()) return;
     if (newClientData && newClientData.name) {
       const fullNewClient: Client = {
-        id: newClientData.id || 'cli-' + Date.now(),
+        id: newClientData.id && isUuid(newClientData.id) ? newClientData.id : newId(),
         salonId: salonId || '',
         name: newClientData.name,
         phone: newClientData.phone || '',
@@ -653,7 +692,7 @@ function AppContent() {
     // If marked as finished & paid, auto-register transaction and update client stats
     if (newStatus === 'concluido' && markPaid) {
       const newTx: Transaction = {
-        id: 'tx-' + Date.now(),
+        id: newId(),
         salonId: salonId || '',
         date: todayStr,
         time: new Date().toTimeString().substring(0, 5),
@@ -809,7 +848,7 @@ function AppContent() {
       id:
         typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
           ? crypto.randomUUID()
-          : `pol-${Date.now()}`,
+          : newId(),
       salonId: salonId || undefined,
       name: draft.name,
       brand: draft.brand,
@@ -1085,7 +1124,7 @@ function AppContent() {
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-zinc-600">
               Sua conta já está pronta. Informe o nome do estúdio e o que você faz (unhas,
-              sobrancelha, estética...) para usar o Lume Nails grátis por 7 dias, sem cartão.
+              sobrancelha, estética...) para usar o Lume Nails grátis por 7 dias. Depois, você assina só se quiser continuar.
             </p>
             <div className="mt-6 space-y-2">
               <button
@@ -1246,7 +1285,7 @@ function AppContent() {
                 <span className="inline-flex items-center gap-1.5 font-semibold">
                   <Sparkles className="h-3.5 w-3.5 text-purple-700" />
                   Teste grátis do plano {PLAN_LABELS[currentPlan]}: {trialDaysLabel(trialState.daysRemaining)} (até{' '}
-                  {formatTrialEndDate(trialState.endsAt)}). Sem cartão cadastrado.
+                  {formatTrialEndDate(trialState.endsAt)}). Depois, você assina só se quiser continuar.
                 </span>
                 <a
                   href={trialConversionWhatsAppUrl(salon?.name)}
@@ -1489,7 +1528,7 @@ function AppContent() {
 
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 bg-stone-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold animate-in fade-in slide-in-from-bottom-2 duration-150">
+        <div className="pointer-events-none fixed left-1/2 top-5 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-2 bg-stone-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold animate-in fade-in slide-in-from-top-2 duration-150">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMessage}</span>
         </div>

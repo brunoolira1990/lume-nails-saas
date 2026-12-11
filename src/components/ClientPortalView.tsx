@@ -23,6 +23,7 @@ import {
 import { BrandLogo } from './BrandLogo';
 import { PlanLockedView } from './PlanLockedView';
 import { hasFeature } from '../lib/plans';
+import { newId } from '../lib/ids';
 import {
   Calendar,
   Clock,
@@ -160,42 +161,57 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
   const isPublicBooking = !salon && Boolean(salonSlug?.trim());
   const [publicServices, setPublicServices] = useState<ServiceItem[] | null>(null);
   const [publicServicesLoaded, setPublicServicesLoaded] = useState(false);
+  const [publicServicesError, setPublicServicesError] = useState(false);
+  const [publicReloadNonce, setPublicReloadNonce] = useState(0);
   const [publicBusySlots, setPublicBusySlots] = useState<PublicBusySlot[]>([]);
+  const [publicBusyLoadedFor, setPublicBusyLoadedFor] = useState<string | null>(null);
   const [publicWorkingHours, setPublicWorkingHours] = useState<Salon['workingHours']>(null);
+  const [publicWorkingHoursLoaded, setPublicWorkingHoursLoaded] = useState(false);
   const [publicPlan, setPublicPlan] = useState<Salon['plan']>(undefined);
+  const [publicPlanLoaded, setPublicPlanLoaded] = useState(false);
   const [bookingError, setBookingError] = useState('');
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
 
   useEffect(() => {
     if (!isPublicBooking || !salonSlug) return;
     let active = true;
+    setPublicServicesLoaded(false);
+    setPublicServicesError(false);
+    setPublicWorkingHoursLoaded(false);
+    setPublicPlanLoaded(false);
     void fetchPublicSalonWorkingHours(salonSlug).then((result) => {
-      if (active) setPublicWorkingHours(result);
+      if (!active) return;
+      setPublicWorkingHours(result);
+      setPublicWorkingHoursLoaded(true);
     });
     void fetchPublicSalonPlan(salonSlug).then((result) => {
-      if (active && result) setPublicPlan(result);
+      if (!active) return;
+      if (result) setPublicPlan(result);
+      setPublicPlanLoaded(true);
     });
     void fetchPublicSalonServices(salonSlug).then((result) => {
       if (!active) return;
+      // null = falha ao carregar (não é "estúdio sem serviços").
       setPublicServices(result);
+      setPublicServicesError(result === null);
       setPublicServicesLoaded(true);
     });
     return () => {
       active = false;
     };
-  }, [isPublicBooking, salonSlug]);
+  }, [isPublicBooking, salonSlug, publicReloadNonce]);
 
   // Booking Form State
-  const effectiveServices = publicServices ?? services;
+  const effectiveServices = isPublicBooking ? (publicServices ?? []) : services;
   const activeServices = effectiveServices.filter((s) => s.active);
-  const mainServices = activeServices.filter(
-    (s) => s.category !== 'nailart' && s.id !== 'srv-remocao'
-  );
-  const extraServices = activeServices.filter(
-    (s) => s.category === 'nailart' || s.id === 'srv-remocao'
-  );
+  const isExtraService = (s: ServiceItem) =>
+    s.category === 'nailart' ||
+    s.id === 'srv-remocao' ||
+    /remo[cç][aã]o/i.test(s.name);
+  const mainServices = activeServices.filter((s) => !isExtraService(s));
+  const extraServices = activeServices.filter(isExtraService);
   const [selectedServiceId, setSelectedServiceId] = useState<string>(
-    initialSelectedServiceId || 'srv-fibra'
+    initialSelectedServiceId || ''
   );
   const [selectedExtraIds, setSelectedExtraIds] = useState<string[]>([]);
   const [date, setDate] = useState<string>(() => {
@@ -226,13 +242,16 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
   useEffect(() => {
     if (!isPublicBooking || !salonSlug) return;
     let active = true;
+    setPublicBusyLoadedFor(null);
     void fetchPublicBusySlots(salonSlug, date).then((result) => {
-      if (active && result) setPublicBusySlots(result);
+      if (!active) return;
+      if (result) setPublicBusySlots(result);
+      setPublicBusyLoadedFor(date);
     });
     return () => {
       active = false;
     };
-  }, [isPublicBooking, salonSlug, date]);
+  }, [isPublicBooking, salonSlug, date, publicReloadNonce]);
 
   // Calculate totals
   const mainService =
@@ -273,6 +292,15 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
   const isClosedOnSelectedDate = selectedWeekday
     ? !normalizeWorkingHours(effectiveWorkingHours).days[selectedWeekday].open
     : false;
+  // Só mostra a grade de horários quando serviços, funcionamento, plano e
+  // horários ocupados do dia já chegaram — senão a lista muda no meio da
+  // primeira renderização (horários somem/aparecem).
+  const publicDataReady =
+    !isPublicBooking ||
+    (publicServicesLoaded &&
+      publicWorkingHoursLoaded &&
+      publicPlanLoaded &&
+      publicBusyLoadedFor === date);
 
   // Mantém o horário escolhido dentro dos oferecidos (troca de dia/serviço
   // pode invalidar a escolha anterior).
@@ -350,8 +378,8 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
     const allServiceIds = [mainService.id, ...selectedExtraIds];
 
     const newAppointment: Appointment = {
-      id: 'apt-client-' + Date.now(),
-      clientId: 'cli-' + Date.now(),
+      id: newId(),
+      clientId: newId(),
       clientName: clientName.trim(),
       clientPhone: clientPhone.trim(),
       serviceIds: allServiceIds,
@@ -437,8 +465,8 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
     <div className="min-h-screen bg-[#FAF7F2] text-stone-800 flex flex-col font-sans">
       {/* Top Header */}
       <header className="bg-white border-b border-[#E3DFFD] shadow-xs sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-18 flex items-center justify-between">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 min-h-18 py-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               onClick={onBackToHome}
               className="p-2 rounded-xl text-stone-500 hover:text-stone-900 hover:bg-stone-100 transition-colors cursor-pointer"
@@ -446,9 +474,9 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
-            <BrandLogo size="md" showText={false} src={studioLogoUrl} alt={studioName} />
+            <BrandLogo size="sm" showText={false} src={studioLogoUrl} alt={studioName} className="shrink-0" />
             <div className="flex flex-col min-w-0">
-              <span className="text-sm font-bold text-stone-900 truncate max-w-[190px]">
+              <span className="text-sm font-bold leading-tight text-stone-900 break-words">
                 {studioName}
               </span>
               <span className="text-[10px] uppercase tracking-wider font-semibold text-[#7C3AED]">
@@ -457,7 +485,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {onShareClientLink && (
               <button
                 onClick={onShareClientLink}
@@ -470,7 +498,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
             )}
             <button
               onClick={onGoToManicurePanel}
-              className="text-xs font-semibold text-stone-500 hover:text-stone-800 px-3 py-1.5 rounded-lg border border-stone-200 hover:border-stone-400 bg-white transition-colors cursor-pointer"
+              className="whitespace-nowrap text-[11px] sm:text-xs font-semibold text-stone-500 hover:text-stone-800 px-2 sm:px-3 py-1.5 rounded-lg border border-stone-200 hover:border-stone-400 bg-white transition-colors cursor-pointer"
             >
               🔒 Área do Estúdio
             </button>
@@ -690,11 +718,27 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                   </div>
 
                   {mainServices.length === 0 && (
-                    <p className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-4 text-sm text-stone-600">
-                      {isPublicBooking && !publicServicesLoaded
-                        ? 'Carregando os serviços do estúdio...'
-                        : 'Este estúdio ainda não cadastrou serviços para agendamento online. Fale pelo WhatsApp para marcar seu horário.'}
-                    </p>
+                    <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-4 text-sm text-stone-600">
+                      {isPublicBooking && !publicServicesLoaded ? (
+                        'Carregando os serviços do estúdio...'
+                      ) : isPublicBooking && publicServicesError ? (
+                        <>
+                          <p>
+                            Não foi possível carregar os serviços do estúdio agora. Confira
+                            sua conexão e tente de novo.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setPublicReloadNonce((n) => n + 1)}
+                            className="mt-2 font-bold text-[#7C3AED] underline underline-offset-2 cursor-pointer"
+                          >
+                            Tentar de novo
+                          </button>
+                        </>
+                      ) : (
+                        'Este estúdio ainda não cadastrou serviços para agendamento online. Fale pelo WhatsApp para marcar seu horário.'
+                      )}
+                    </div>
                   )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {mainServices.map((srv) => {
@@ -801,7 +845,11 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                       <label className="block text-xs font-semibold text-stone-700 mb-2">
                         Horários Disponíveis no Dia:
                       </label>
-                      {timeSlots.length === 0 ? (
+                      {!publicDataReady ? (
+                        <p className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-4 text-sm text-stone-600">
+                          Carregando os horários disponíveis...
+                        </p>
+                      ) : timeSlots.length === 0 ? (
                         <p className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-4 text-sm text-stone-600">
                           {isClosedOnSelectedDate
                             ? 'O estúdio não atende nesse dia. Escolha outro dia no calendário ao lado.'
@@ -927,7 +975,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
 
                   <button
                     type="submit"
-                    disabled={bookingSubmitting || mainServices.length === 0}
+                    disabled={bookingSubmitting || mainServices.length === 0 || !publicDataReady}
                     className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-gradient-to-r from-[#8B5CF6] to-[#7C3AED] hover:from-[#7C3AED] hover:to-[#6D28D9] text-white font-bold text-sm shadow-md transition-all active:scale-98 cursor-pointer disabled:opacity-50"
                   >
                     {bookingSubmitting ? 'Registrando...' : 'Confirmar Agendamento'}
