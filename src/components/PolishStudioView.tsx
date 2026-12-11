@@ -1,11 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { Palette, Sparkles, Check, Plus, Trash2, X, Eye, Loader2 } from 'lucide-react';
-import { PolishDraft, PolishItem, NailShape } from '../types';
+import { PolishDraft, PolishItem, NailShape, SalonPlan } from '../types';
+import { PlanLockedView } from './PlanLockedView';
 
 interface PolishStudioViewProps {
   polishes: PolishItem[];
   onAddPolish: (draft: PolishDraft) => Promise<boolean>;
   onDeletePolish: (id: string) => Promise<boolean>;
+  /** Simulador é do Premium; a esmalteca (catálogo) já entra no Pro. */
+  canUseSimulator?: boolean;
+  currentPlan?: SalonPlan | null;
+  studioName?: string;
+  isTrial?: boolean;
 }
 
 /** Cor neutra exibida quando a esmalteca ainda não tem nenhum esmalte. */
@@ -28,6 +34,10 @@ export const PolishStudioView: React.FC<PolishStudioViewProps> = ({
   polishes,
   onAddPolish,
   onDeletePolish,
+  canUseSimulator = true,
+  currentPlan,
+  studioName,
+  isTrial = false,
 }) => {
   // Simulator states
   const [selectedShape, setSelectedShape] = useState<NailShape>('amendoada');
@@ -163,7 +173,8 @@ export const PolishStudioView: React.FC<PolishStudioViewProps> = ({
         </p>
       </div>
 
-      {/* Interactive Simulator Card */}
+      {/* Interactive Simulator Card (Premium) */}
+      {canUseSimulator ? (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Interactive Canvas Preview */}
         <div className="lg:col-span-6 bg-gradient-to-b from-stone-50 to-[#F5F3FF]/40 rounded-2xl p-6 border border-stone-200 shadow-xs flex flex-col items-center justify-between">
@@ -386,6 +397,14 @@ export const PolishStudioView: React.FC<PolishStudioViewProps> = ({
           )}
         </div>
       </div>
+      ) : (
+        <PlanLockedView
+          feature="simulador"
+          currentPlan={currentPlan}
+          studioName={studioName}
+          isTrial={isTrial}
+        />
+      )}
 
       {/* Studio Polish Inventory Section */}
       <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-2xs">

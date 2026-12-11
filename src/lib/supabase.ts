@@ -8,6 +8,9 @@ import {
   PaymentMethod,
   PolishItem,
   Salon,
+  SalonPlan,
+  WorkingHours,
+  ReminderConfig,
 } from '../types';
 import { GoogleBusinessConfig } from '../utils/googleBusiness';
 import {
@@ -20,13 +23,24 @@ import {
   SALON_PHONE_KEYS,
   SALON_PLAN_KEYS,
   SALON_STATUS_KEYS,
+  SALON_TRIAL_ENDS_AT_KEYS,
+  SALON_SEGMENT_KEYS,
+  SALON_TRIAL_STARTED_AT_KEYS,
   SALON_UPDATED_AT_KEYS,
+  SALON_WORKING_HOURS_KEYS,
+  SALON_REMINDER_CONFIG_KEYS,
   normalizeSalonPlan,
   normalizeSalonStatus,
   readDbString,
   readDbValue,
   type DbRow,
 } from './salonFields';
+import { normalizeWorkingHours } from './workingHours';
+import {
+  normalizeReminderConfig,
+  type ReminderKind,
+  type SentReminder,
+} from './reminders';
 
 // O .env é a única fonte da verdade: sem fallback embutido no código.
 const supabaseUrl: string = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
@@ -74,6 +88,80 @@ export function getCurrentUser(): User | null {
 export async function signInWithPassword(email: string, password: string) {
   if (!supabase) throw new Error('Supabase não inicializado');
   return supabase.auth.signInWithPassword({ email, password });
+}
+
+/**
+ * Cadastro direto da dona do estúdio para o teste grátis de 7 dias.
+ * Sem cartão: só e-mail e senha. Se a confirmação de e-mail estiver ativa
+ * no Supabase Auth, a resposta vem sem sessão — nesse caso o salão em
+ * teste é criado logo após o primeiro login (ver `startTrial`).
+ */
+export async function signUpWithPassword(
+  email: string,
+  password: string,
+  metadata: { nome?: string; nomeEstudio?: string } = {}
+) {
+  if (!supabase) throw new Error('Supabase não inicializado');
+  return supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      data: {
+        nome: metadata.nome?.trim() || undefined,
+        nome_estudio: metadata.nomeEstudio?.trim() || undefined,
+      },
+    },
+  });
+}
+
+export interface StartTrialInput {
+  studioName: string;
+  phone: string;
+  plan: SalonPlan;
+  /** Segmento do estúdio (unhas, sobrancelha, estética...), opcional. */
+  segment?: string;
+}
+
+export interface StartTrialResult {
+  salonId: string | null;
+  slug: string | null;
+  trialEndsAt: string | null;
+  error: string | null;
+}
+
+/**
+ * Cria o salão em teste grátis para a usuária logada, via RPC
+ * `start_trial` (SECURITY DEFINER). O banco decide o prazo (fim do 7º dia
+ * em America/Sao_Paulo) e recusa um segundo teste para quem já tem salão
+ * ou já usou o teste com o mesmo e-mail.
+ */
+export async function startTrial(input: StartTrialInput): Promise<StartTrialResult> {
+  if (!supabase) {
+    return { salonId: null, slug: null, trialEndsAt: null, error: 'Supabase não inicializado' };
+  }
+
+  const { data, error } = await supabase.rpc('start_trial', {
+    p_nome_estudio: input.studioName.trim(),
+    p_telefone: input.phone.trim(),
+    p_plano: input.plan,
+    p_segmento: input.segment?.trim() || null,
+  });
+
+  if (error) {
+    return { salonId: null, slug: null, trialEndsAt: null, error: error.message };
+  }
+
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | { salon_id?: unknown; salon_slug?: unknown; trial_ends_at?: unknown }
+    | null
+    | undefined;
+
+  return {
+    salonId: typeof row?.salon_id === 'string' ? row.salon_id : null,
+    slug: typeof row?.salon_slug === 'string' ? row.salon_slug : null,
+    trialEndsAt: typeof row?.trial_ends_at === 'string' ? row.trial_ends_at : null,
+    error: null,
+  };
 }
 
 export async function signOut() {
@@ -223,6 +311,334 @@ export async function fetchPublicSalonBrandingBySlug(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Agendamento público pelo link da cliente (/cliente/<slug>)
+// ---------------------------------------------------------------------------
+// A cliente não tem login: serviços, horários ocupados e a gravação do
+// agendamento passam por RPCs SECURITY DEFINER que expõem só o mínimo
+// (sem dados de outras clientes) e conferem conflito de horário no banco
+// antes de gravar. Ver migração 20261211_trial_7_dias.sql.
+
+export interface PublicBusySlot {
+  time: string;
+  durationMinutes: number;
+}
+
+export async function fetchPublicSalonServices(
+  salonSlug: string
+): Promise<ServiceItem[] | null> {
+  if (!supabase) return null;
+  const slug = salonSlug.trim();
+  if (!slug) return null;
+  try {
+    const { data, error } = await supabase.rpc('public_salon_services', {
+      p_slug: slug,
+    });
+    if (error) {
+      console.warn(`Aviso: serviços públicos indisponíveis (${error.message}).`);
+      return null;
+    }
+    if (!Array.isArray(data)) return null;
+    return data.map((row: DbRow) => ({
+      id: readDbString(row, ['id']) ?? '',
+      name: readDbString(row, ['name', 'nome']) ?? '',
+      category: readDbString(row, ['category', 'categoria']) ?? 'outros',
+      price: Number(readDbValue(row, ['price', 'preco']) ?? 0),
+      durationMinutes: Number(
+        readDbValue(row, ['duration_minutes', 'durationminutes', 'duracao']) ?? 60
+      ),
+      description: readDbString(row, ['description', 'descricao']) ?? '',
+      active: true,
+      popular: Boolean(readDbValue(row, ['popular'])),
+    })).filter((service) => service.id && service.name);
+  } catch (error) {
+    console.warn('Aviso: falha ao carregar serviços públicos.', error);
+    return null;
+  }
+}
+
+export async function fetchPublicBusySlots(
+  salonSlug: string,
+  date: string
+): Promise<PublicBusySlot[] | null> {
+  if (!supabase) return null;
+  const slug = salonSlug.trim();
+  if (!slug || !date) return null;
+  try {
+    const { data, error } = await supabase.rpc('public_salon_busy_slots', {
+      p_slug: slug,
+      p_date: date,
+    });
+    if (error) {
+      console.warn(`Aviso: horários ocupados indisponíveis (${error.message}).`);
+      return null;
+    }
+    if (!Array.isArray(data)) return null;
+    return data
+      .map((row: DbRow) => ({
+        time: readDbString(row, ['slot_time', 'time', 'horario']) ?? '',
+        durationMinutes: Number(
+          readDbValue(row, ['duration_minutes', 'durationminutes', 'duracao']) ?? 60
+        ),
+      }))
+      .filter((slot) => slot.time);
+  } catch (error) {
+    console.warn('Aviso: falha ao carregar horários ocupados.', error);
+    return null;
+  }
+}
+
+export interface PublicBookingInput {
+  salonSlug: string;
+  clientName: string;
+  clientPhone: string;
+  serviceIds: string[];
+  date: string;
+  time: string;
+  notes: string;
+}
+
+export interface PublicBookingResult {
+  appointmentId: string | null;
+  totalPrice: number | null;
+  durationMinutes: number | null;
+  error: string | null;
+}
+
+export async function publicBookAppointment(
+  input: PublicBookingInput
+): Promise<PublicBookingResult> {
+  if (!supabase) {
+    return { appointmentId: null, totalPrice: null, durationMinutes: null, error: 'Supabase não inicializado' };
+  }
+  const { data, error } = await supabase.rpc('public_book_appointment', {
+    p_slug: input.salonSlug.trim(),
+    p_client_name: input.clientName.trim(),
+    p_client_phone: input.clientPhone.trim(),
+    p_service_ids: input.serviceIds,
+    p_date: input.date,
+    p_time: input.time,
+    p_notes: input.notes.trim(),
+  });
+  if (error) {
+    return { appointmentId: null, totalPrice: null, durationMinutes: null, error: error.message };
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as DbRow | null | undefined;
+  return {
+    appointmentId: row ? readDbString(row, ['appointment_id', 'id']) ?? null : null,
+    totalPrice: row ? Number(readDbValue(row, ['total_price', 'totalprice']) ?? NaN) || null : null,
+    durationMinutes: row
+      ? Number(readDbValue(row, ['duration_minutes', 'durationminutes']) ?? NaN) || null
+      : null,
+    error: null,
+  };
+}
+
+/**
+ * Horários de funcionamento do estúdio para o portal público. A RPC devolve
+ * a configuração gravada ou null (estúdio sem configuração / RPC ainda não
+ * aplicada): nos dois casos o portal usa o padrão seg–sáb 9h–18h.
+ */
+export async function fetchPublicSalonWorkingHours(
+  salonSlug: string
+): Promise<WorkingHours | null> {
+  if (!supabase) return null;
+  const slug = salonSlug.trim();
+  if (!slug) return null;
+  try {
+    const { data, error } = await supabase.rpc('public_salon_working_hours', {
+      p_slug: slug,
+    });
+    if (error) {
+      console.warn(`Aviso: horários de funcionamento indisponíveis (${error.message}).`);
+      return null;
+    }
+    const raw = Array.isArray(data) ? data[0] : data;
+    if (!raw) return null;
+    // A RPC pode devolver o jsonb direto ou uma linha { horarios_funcionamento }.
+    const config =
+      typeof raw === 'object' && raw !== null && 'horarios_funcionamento' in raw
+        ? (raw as DbRow).horarios_funcionamento
+        : raw;
+    return config ? normalizeWorkingHours(config) : null;
+  } catch (error) {
+    console.warn('Aviso: falha ao carregar horários de funcionamento.', error);
+    return null;
+  }
+}
+
+/**
+ * Plano do estúdio para o portal público decidir se o agendamento online
+ * está liberado (Portal da Cliente é do Pro para cima). RPC ainda não
+ * aplicada ou salão não encontrado devolve null e o portal não bloqueia
+ * por plano — quem barra de verdade é o banco ao gravar.
+ */
+export async function fetchPublicSalonPlan(
+  salonSlug: string
+): Promise<SalonPlan | null> {
+  if (!supabase) return null;
+  const slug = salonSlug.trim();
+  if (!slug) return null;
+  try {
+    const { data, error } = await supabase.rpc('public_salon_plan', { p_slug: slug });
+    if (error) {
+      console.warn(`Aviso: plano público indisponível (${error.message}).`);
+      return null;
+    }
+    const raw = Array.isArray(data) ? data[0] : data;
+    const plan =
+      typeof raw === 'string'
+        ? raw
+        : raw && typeof raw === 'object'
+          ? readDbString(raw as DbRow, ['plano', 'plan', 'public_salon_plan'])
+          : undefined;
+    return plan ? normalizeSalonPlan(plan) : null;
+  } catch (error) {
+    console.warn('Aviso: falha ao carregar o plano público.', error);
+    return null;
+  }
+}
+
+/**
+ * Salva os horários de funcionamento do próprio estúdio (aba Horários do
+ * painel). Vai por RPC SECURITY DEFINER porque o update direto em `salons`
+ * é revogado para usuárias autenticadas; o banco resolve qual é o salão da
+ * usuária logada e valida a configuração.
+ */
+export async function saveSalonWorkingHours(
+  workingHours: WorkingHours
+): Promise<{ error: string | null }> {
+  if (!supabase) {
+    return { error: 'Supabase não está configurado neste ambiente.' };
+  }
+  const { error } = await supabase.rpc('set_salon_working_hours', {
+    p_horarios: workingHours,
+  });
+  return { error: error?.message ?? null };
+}
+
+// ---------------------------------------------------------------------------
+// Lembretes para a cliente (central de um toque; ver lib/reminders.ts)
+// ---------------------------------------------------------------------------
+
+/** Salva a configuração de lembretes do próprio estúdio (RPC, Pro+). */
+export async function saveReminderConfig(
+  config: ReminderConfig
+): Promise<{ error: string | null }> {
+  if (!supabase) return { error: 'Supabase não está configurado neste ambiente.' };
+  const { error } = await supabase.rpc('set_salon_reminder_config', {
+    p_config: config,
+  });
+  return { error: error?.message ?? null };
+}
+
+/** Lembretes já registrados do estúdio (para não duplicar). */
+export async function fetchSentReminders(): Promise<SentReminder[]> {
+  if (!supabase) return [];
+  try {
+    const { data, error } = await supabase.rpc('list_salon_reminders');
+    if (error || !Array.isArray(data)) {
+      if (error) console.warn(`Aviso: lembretes indisponíveis (${error.message}).`);
+      return [];
+    }
+    return data
+      .map((row: DbRow) => ({
+        appointmentId: readDbString(row, ['agendamento_id', 'appointment_id']) ?? '',
+        kind: (readDbString(row, ['tipo', 'kind']) ?? 'dia_anterior') as ReminderKind,
+        channel: readDbString(row, ['canal', 'channel']) ?? 'whatsapp_manual',
+        sentAt: readDbString(row, ['enviado_em', 'sent_at']) ?? '',
+      }))
+      .filter((item) => item.appointmentId);
+  } catch (error) {
+    console.warn('Aviso: falha ao carregar lembretes.', error);
+    return [];
+  }
+}
+
+/** Registra que a cliente foi lembrada (idempotente no banco). */
+export async function markReminderSent(
+  appointmentId: string,
+  kind: ReminderKind
+): Promise<{ error: string | null }> {
+  if (!supabase) return { error: 'Supabase não está configurado neste ambiente.' };
+  const { error } = await supabase.rpc('mark_reminder_sent', {
+    p_agendamento_id: appointmentId,
+    p_tipo: kind,
+  });
+  return { error: error?.message ?? null };
+}
+
+/** Desfaz o registro de lembrete (a cliente volta para a lista). */
+export async function unmarkReminderSent(
+  appointmentId: string,
+  kind: ReminderKind
+): Promise<{ error: string | null }> {
+  if (!supabase) return { error: 'Supabase não está configurado neste ambiente.' };
+  const { error } = await supabase.rpc('unmark_reminder_sent', {
+    p_agendamento_id: appointmentId,
+    p_tipo: kind,
+  });
+  return { error: error?.message ?? null };
+}
+
+/** Registra o aceite consciente do risco de bloqueio do QR (não oficial). */
+export async function acceptReminderQrRisk(
+  warningVersion: string
+): Promise<{ acceptedAt: string | null; error: string | null }> {
+  if (!supabase) return { acceptedAt: null, error: 'Supabase não está configurado.' };
+  const { data, error } = await supabase.rpc('accept_reminder_qr_risk', {
+    p_versao_aviso: warningVersion,
+  });
+  return {
+    acceptedAt: typeof data === 'string' ? data : null,
+    error: error?.message ?? null,
+  };
+}
+
+/** Quando a dona aceitou o risco do QR (null = ainda não aceitou). */
+export async function fetchReminderQrAcceptance(): Promise<string | null> {
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase.rpc('get_reminder_qr_acceptance');
+    if (error) return null;
+    return typeof data === 'string' ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Enfileira lembretes automáticos (QR/API oficial) já protegidos. */
+export async function enqueueReminders(
+  jobs: Array<{
+    appointmentId: string;
+    kind: ReminderKind;
+    channel: 'qr' | 'api_oficial';
+    phone: string;
+    message: string;
+    scheduledFor: string;
+    status: 'pendente' | 'pausado';
+    reason?: string;
+  }>
+): Promise<{ inserted: number; error: string | null }> {
+  if (!supabase) return { inserted: 0, error: 'Supabase não está configurado.' };
+  const { data, error } = await supabase.rpc('enqueue_reminders', {
+    p_jobs: jobs.map((job) => ({
+      agendamento_id: job.appointmentId,
+      tipo: job.kind,
+      canal: job.channel,
+      telefone: job.phone,
+      mensagem: job.message,
+      agendado_para: job.scheduledFor,
+      status: job.status,
+      motivo: job.reason ?? null,
+    })),
+  });
+  return {
+    inserted: typeof data === 'number' ? data : 0,
+    error: error?.message ?? null,
+  };
+}
+
 // Lê o papel do usuário na tabela profiles. Retorna null se a coluna
 // `role` ainda não existir (migração não aplicada) ou em caso de erro.
 export async function fetchUserRole(userId: string): Promise<string | null> {
@@ -258,6 +674,18 @@ function mapSalonFromDb(r: DbRow): Salon {
     ownerId: readDbString(r, SALON_OWNER_KEYS),
     plan: normalizeSalonPlan(readDbValue(r, SALON_PLAN_KEYS)),
     status: normalizeSalonStatus(readDbValue(r, SALON_STATUS_KEYS)),
+    trialStartedAt: readDbString(r, SALON_TRIAL_STARTED_AT_KEYS),
+    trialEndsAt: readDbString(r, SALON_TRIAL_ENDS_AT_KEYS),
+    segment: readDbString(r, SALON_SEGMENT_KEYS),
+    // Sem configuração gravada, null = padrão seg–sáb 9h–18h (workingHours.ts).
+    workingHours: (() => {
+      const raw = readDbValue(r, SALON_WORKING_HOURS_KEYS);
+      return raw ? normalizeWorkingHours(raw) : null;
+    })(),
+    reminderConfig: (() => {
+      const raw = readDbValue(r, SALON_REMINDER_CONFIG_KEYS);
+      return raw ? normalizeReminderConfig(raw) : null;
+    })(),
     createdAt: readDbString(r, SALON_CREATED_AT_KEYS),
     updated_at: readDbString(r, SALON_UPDATED_AT_KEYS),
   };

@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
 import { Sparkles, Plus, Clock, DollarSign, Edit2, Trash2, Check, X } from 'lucide-react';
-import { ServiceItem, ServiceCategory } from '../types';
+import { ServiceItem } from '../types';
+import {
+  SERVICE_CATEGORY_SUGGESTIONS,
+  serviceCategoryLabel,
+} from '../lib/serviceCategories';
 import { formatCurrency } from '../utils/formatters';
 
 interface ServicesViewProps {
@@ -22,20 +26,24 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
 
   // Form states
   const [name, setName] = useState('');
-  const [category, setCategory] = useState<ServiceCategory>('manicure');
+  const [category, setCategory] = useState<string>('manicure');
   const [price, setPrice] = useState<number>(50);
   const [durationMinutes, setDurationMinutes] = useState<number>(45);
   const [description, setDescription] = useState('');
   const [popular, setPopular] = useState(false);
 
+  // Abas derivadas do catálogo real: categorias próprias da dona do
+  // estúdio (sobrancelha, limpeza de pele, bronzeamento...) aparecem
+  // automaticamente, sem depender de lista fixa no código.
+  const categoryIds: string[] = Array.from(
+    new Set(services.map((svc) => svc.category).filter(Boolean))
+  );
   const categories = [
     { id: 'todos', label: 'Todos os Serviços' },
-    { id: 'manicure', label: 'Manicure & Gel' },
-    { id: 'alongamento', label: 'Alongamento & Fibra' },
-    { id: 'pedicure', label: 'Pedicure' },
-    { id: 'combo', label: 'Combos Pé & Mão' },
-    { id: 'spa', label: 'Spa dos Pés' },
-    { id: 'nailart', label: 'Nail Art & Extras' },
+    ...categoryIds.map((categoryId) => ({
+      id: categoryId,
+      label: serviceCategoryLabel(categoryId),
+    })),
   ];
 
   const filteredServices = services.filter((svc) => {
@@ -72,7 +80,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
     const newSvc: ServiceItem = {
       id: serviceToEdit ? serviceToEdit.id : 'srv-' + Date.now(),
       name: name.trim(),
-      category,
+      category: category.trim().toLowerCase() || 'outros',
       price: Number(price),
       durationMinutes: Number(durationMinutes),
       description: description.trim(),
@@ -99,7 +107,8 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
               Serviços & Tabela de Preços
             </h1>
             <p className="text-xs text-stone-500">
-              Configure valores, tempos de execução e descrições dos serviços oferecidos no seu studio.
+              Cadastre os serviços do seu estúdio do seu jeito — unhas, sobrancelha, limpeza de
+              pele, cílios ou qualquer atendimento — com preço, duração e categoria próprios.
             </p>
           </div>
 
@@ -145,7 +154,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
               {/* Category & Popular Tag */}
               <div className="flex items-center justify-between gap-2 mb-2">
                 <span className="text-[10px] uppercase font-bold text-stone-500 bg-stone-100 px-2 py-0.5 rounded-md tracking-wider">
-                  {svc.category}
+                  {serviceCategoryLabel(svc.category)}
                 </span>
 
                 <div className="flex items-center gap-1">
@@ -212,6 +221,16 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
         ))}
       </div>
 
+      {filteredServices.length === 0 && (
+        <div className="bg-white rounded-2xl border border-dashed border-stone-300 p-8 text-center">
+          <p className="text-sm font-bold text-stone-800">Nenhum serviço aqui ainda</p>
+          <p className="mt-1 text-xs text-stone-500">
+            Toque em "Novo Procedimento" e cadastre o primeiro serviço do seu estúdio, com o
+            nome, preço e duração que você usa no dia a dia.
+          </p>
+        </div>
+      )}
+
       {/* Modal: New / Edit Service */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-stone-900/40 backdrop-blur-xs flex items-center justify-center p-4">
@@ -241,7 +260,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                 <input
                   type="text"
                   required
-                  placeholder="Ex: Esmaltação em Gel com Francesinha"
+                  placeholder="Ex: Esmaltação em Gel, Design de Sobrancelha, Limpeza de Pele..."
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full bg-stone-50 border border-stone-300 rounded-lg px-3 py-2 text-sm text-stone-900 focus:ring-2 focus:ring-purple-400 focus:outline-hidden"
@@ -253,18 +272,24 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                   <label className="block text-xs font-semibold text-stone-700 mb-1">
                     Categoria
                   </label>
-                  <select
+                  <input
+                    type="text"
+                    list="service-category-suggestions"
                     value={category}
-                    onChange={(e) => setCategory(e.target.value as ServiceCategory)}
-                    className="w-full bg-stone-50 border border-stone-300 rounded-lg px-2.5 py-2 text-xs text-stone-800 capitalize focus:outline-hidden"
-                  >
-                    <option value="manicure">Manicure</option>
-                    <option value="pedicure">Pedicure</option>
-                    <option value="combo">Combo Pé & Mão</option>
-                    <option value="alongamento">Alongamento</option>
-                    <option value="nailart">Nail Art</option>
-                    <option value="spa">Spa</option>
-                  </select>
+                    onChange={(e) => setCategory(e.target.value)}
+                    placeholder="Ex: sobrancelha"
+                    className="w-full bg-stone-50 border border-stone-300 rounded-lg px-2.5 py-2 text-xs text-stone-800 focus:outline-hidden"
+                  />
+                  <datalist id="service-category-suggestions">
+                    {SERVICE_CATEGORY_SUGGESTIONS.map((suggestion) => (
+                      <option key={suggestion.id} value={suggestion.id}>
+                        {suggestion.label}
+                      </option>
+                    ))}
+                  </datalist>
+                  <p className="mt-1 text-[10px] text-stone-400">
+                    Escolha uma sugestão ou crie a sua categoria.
+                  </p>
                 </div>
 
                 <div>
@@ -304,7 +329,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                 </label>
                 <textarea
                   rows={3}
-                  placeholder="Ex: Cutilagem profunda, alinhamento da lâmina com primer e top coat de alto brilho."
+                  placeholder="Ex: o que está incluído, cuidados antes/depois e para quem é indicado."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   className="w-full bg-stone-50 border border-stone-300 rounded-lg px-3 py-2 text-xs text-stone-900 focus:ring-2 focus:ring-purple-400 focus:outline-hidden"

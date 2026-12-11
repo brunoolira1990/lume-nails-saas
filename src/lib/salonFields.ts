@@ -58,6 +58,7 @@ export function normalizeSalonPlan(value: unknown): SalonPlan {
   const token = normalizeToken(value);
   if (token === 'pro') return 'pro';
   if (token === 'premium') return 'premium';
+  if (token === 'personalizado') return 'personalizado';
   return 'basico';
 }
 
@@ -76,6 +77,10 @@ export function normalizeSalonStatus(value: unknown): SalonStatus {
     token === 'cancelada'
   ) {
     return 'inativo';
+  }
+
+  if (token === 'trial' || token === 'teste' || token === 'em_teste' || token === 'em teste') {
+    return 'trial';
   }
 
   if (
@@ -103,3 +108,8 @@ export const SALON_OWNER_KEYS = ['owner_id', 'proprietario_id'] as const;
 export const SALON_CREATED_AT_KEYS = ['created_at', 'criado_em'] as const;
 export const SALON_UPDATED_AT_KEYS = ['updated_at', 'atualizado_em'] as const;
 export const SALON_ADDRESS_KEYS = ['address', 'endereco'] as const;
+export const SALON_TRIAL_STARTED_AT_KEYS = ['trial_started_at', 'teste_inicio'] as const;
+export const SALON_TRIAL_ENDS_AT_KEYS = ['trial_ends_at', 'teste_fim'] as const;
+export const SALON_SEGMENT_KEYS = ['segmento', 'segment'] as const;
+export const SALON_WORKING_HOURS_KEYS = ['horarios_funcionamento', 'working_hours'] as const;
+export const SALON_REMINDER_CONFIG_KEYS = ['lembretes_config', 'reminder_config'] as const;

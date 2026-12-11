@@ -6,9 +6,39 @@ export type AppointmentStatus = 'agendado' | 'confirmado' | 'em_andamento' | 'co
 
 export type PaymentMethod = 'pix' | 'cartao_credito' | 'cartao_debito' | 'dinheiro' | 'pendente';
 
-export type SalonPlan = 'basico' | 'pro' | 'premium';
+/** Personalizado: sob consulta, acesso a tudo, sem checkout/teste direto. */
+export type SalonPlan = 'basico' | 'pro' | 'premium' | 'personalizado';
 
-export type SalonStatus = 'ativo' | 'inadimplente' | 'inativo';
+export type SalonStatus = 'ativo' | 'trial' | 'inadimplente' | 'inativo';
+
+/** Dia da semana na configuração de horários (segunda a domingo). */
+export type WeekdayKey = 'seg' | 'ter' | 'qua' | 'qui' | 'sex' | 'sab' | 'dom';
+
+/** Funcionamento de um dia: abertura, fechamento e pausa opcional. */
+export interface DayWorkingHours {
+  open: boolean;
+  /** 'HH:mm' */
+  opensAt: string;
+  /** 'HH:mm' */
+  closesAt: string;
+  /** Início da pausa (ex.: almoço), 'HH:mm', ou null sem pausa. */
+  breakStart: string | null;
+  /** Fim da pausa, 'HH:mm', ou null sem pausa. */
+  breakEnd: string | null;
+}
+
+/**
+ * Horários de funcionamento do estúdio (coluna
+ * `salons.horarios_funcionamento`). Ausente = padrão seg–sáb 9h–18h com
+ * pausa 12h–13h. Ver `src/lib/workingHours.ts`.
+ */
+export interface WorkingHours {
+  days: Record<WeekdayKey, DayWorkingHours>;
+  /** De quanto em quanto tempo oferecer horários de início (15–90 min). */
+  slotIntervalMinutes: number;
+  /** Respiro entre atendimentos, em minutos (0 = encostado pode). */
+  bufferMinutes: number;
+}
 
 export interface Salon {
   id: string;
@@ -22,8 +52,34 @@ export interface Salon {
   ownerId?: string;
   plan?: SalonPlan;
   status?: SalonStatus;
+  /** Início do teste grátis de 7 dias (status `trial`), ISO 8601. */
+  trialStartedAt?: string;
+  /** Fim do teste grátis: fim do 7º dia em America/Sao_Paulo, ISO 8601. */
+  trialEndsAt?: string;
+  /** Segmento principal do estúdio (ex.: 'unhas', 'sobrancelha'), opcional. */
+  segment?: string;
+  /** Horários de funcionamento; ausente/null = padrão (seg–sáb 9h–18h). */
+  workingHours?: WorkingHours | null;
+  /** Configuração de lembretes; ausente/null = padrão (amanhã + 2h antes). */
+  reminderConfig?: ReminderConfig | null;
   createdAt?: string;
   updated_at?: string;
+}
+
+/** Lembretes para a cliente (central de um toque; ver lib/reminders.ts). */
+/** Canal do lembrete: um toque manual, QR do WhatsApp da dona ou API oficial. */
+export type ReminderChannel = 'manual' | 'qr' | 'api_oficial';
+
+export interface ReminderConfig {
+  enabled: boolean;
+  /** manual = central de um toque; qr = WhatsApp da dona via QR (não oficial); api_oficial = Meta (Premium+). */
+  channel: ReminderChannel;
+  /** Lembrar quem tem horário amanhã. */
+  dayBefore: boolean;
+  /** Lembrar quem tem horário nas próximas X horas (0 = desligado). */
+  hoursBefore: number;
+  /** Texto com variáveis {cliente} {servico} {dia} {horario} {estudio}. */
+  template: string;
 }
 
 export interface Profissional {
@@ -56,7 +112,12 @@ export interface Client {
   lastVisit?: string;
 }
 
-export type ServiceCategory = 'manicure' | 'pedicure' | 'combo' | 'alongamento' | 'nailart' | 'spa';
+/**
+ * Categoria do serviço: texto livre editável pela dona do estúdio
+ * (ex.: 'manicure', 'sobrancelha', 'limpeza_de_pele' ou uma categoria
+ * própria). Sugestões em `src/lib/serviceCategories.ts`.
+ */
+export type ServiceCategory = string;
 
 export interface ServiceItem {
   id: string;

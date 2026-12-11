@@ -14,10 +14,13 @@ import {
   LogOut,
   ShieldCheck,
   Store,
+  Clock,
+  Lock,
+  Bell,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 
-export type TabType = 'agenda' | 'clientes' | 'servicos' | 'financeiro' | 'estudio' | 'google';
+export type TabType = 'agenda' | 'clientes' | 'servicos' | 'horarios' | 'lembretes' | 'financeiro' | 'estudio' | 'google';
 
 interface NavbarProps {
   currentTab: TabType;
@@ -33,6 +36,12 @@ interface NavbarProps {
   salonLogoUrl?: string;
   isSuperadmin?: boolean;
   onOpenAdmin?: () => void;
+  /** Abas fora do plano atual: mostram cadeado e abrem a tela de upgrade. */
+  lockedTabs?: Partial<Record<TabType, boolean>>;
+  /** Rótulo do plano atual exibido sob o nome do estúdio. */
+  planLabel?: string;
+  /** Quantas clientes esperando lembrete (selo na aba Lembretes). */
+  remindersDueCount?: number;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -47,6 +56,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   salonLogoUrl,
   isSuperadmin = false,
   onOpenAdmin,
+  lockedTabs,
+  planLabel,
+  remindersDueCount,
 }) => {
   const studioName = salonName?.trim() || 'Lume Nails';
 
@@ -59,6 +71,13 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     { id: 'clientes' as TabType, label: 'Clientes & Ficha', icon: Users },
     { id: 'servicos' as TabType, label: 'Serviços & Preços', icon: Sparkles },
+    { id: 'horarios' as TabType, label: 'Horários', icon: Clock },
+    {
+      id: 'lembretes' as TabType,
+      label: 'Lembretes',
+      icon: Bell,
+      badge: remindersDueCount && remindersDueCount > 0 ? remindersDueCount : undefined,
+    },
     { id: 'financeiro' as TabType, label: 'Financeiro', icon: DollarSign },
     { id: 'estudio' as TabType, label: 'Esmalteca', icon: Palette },
     { id: 'google' as TabType, label: 'Google Meu Negócio', icon: Store },
@@ -111,7 +130,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {studioName}
               </span>
               <span className="text-[10px] uppercase tracking-wider font-semibold text-[#7C3AED]">
-                Painel da Manicure
+                Painel do Estúdio{planLabel ? ` · ${planLabel}` : ''}
               </span>
             </div>
           </div>
@@ -134,6 +153,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 >
                   <Icon className={`w-4 h-4 ${isActive ? 'text-[#8B5CF6]' : 'text-stone-400'}`} />
                   <span>{tab.label}</span>
+                  {lockedTabs?.[tab.id] && <Lock className="w-3 h-3 text-stone-400" />}
                   {tab.badge !== undefined && (
                     <span className="bg-[#8B5CF6] text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full min-w-4 text-center">
                       {tab.badge}
@@ -187,7 +207,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               onClick={onLogout}
               className="p-2 rounded-xl text-stone-500 hover:text-[#8B5CF6] hover:bg-[#F5F3FF] border border-stone-200 transition-colors cursor-pointer"
-              title="Sair / Bloquear Painel da Manicure"
+              title="Sair / Bloquear Painel do Estúdio"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -211,6 +231,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-[#8B5CF6]' : 'text-stone-400'}`} />
                 <span>{tab.label}</span>
+                {lockedTabs?.[tab.id] && <Lock className="w-3 h-3 text-stone-400" />}
                 {tab.badge !== undefined && (
                   <span className="bg-[#8B5CF6] text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full">
                     {tab.badge}

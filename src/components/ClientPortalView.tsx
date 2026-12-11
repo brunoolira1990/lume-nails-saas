@@ -1,8 +1,28 @@
 import React, { useEffect, useState } from 'react';
 import { Appointment, Client, Salon, ServiceItem } from '../types';
 import { formatCurrency, formatDateBR, getWhatsAppUrl } from '../utils/formatters';
-import { fetchPublicSalonBranding, fetchPublicSalonBrandingBySlug } from '../lib/supabase';
+import {
+  fetchPublicBusySlots,
+  fetchPublicSalonBranding,
+  fetchPublicSalonBrandingBySlug,
+  fetchPublicSalonServices,
+  fetchPublicSalonWorkingHours,
+  fetchPublicSalonPlan,
+  publicBookAppointment,
+  type PublicBusySlot,
+} from '../lib/supabase';
+import { isSlotBooked as isSlotBookedByOverlap } from '../lib/booking';
+import {
+  generateAvailableSlots,
+  isWithinWorkingHours,
+  localDateString,
+  normalizeWorkingHours,
+  weekdayKeyForDate,
+  workingHoursSummary,
+} from '../lib/workingHours';
 import { BrandLogo } from './BrandLogo';
+import { PlanLockedView } from './PlanLockedView';
+import { hasFeature } from '../lib/plans';
 import {
   Calendar,
   Clock,
@@ -24,7 +44,7 @@ interface ClientPortalViewProps {
   appointments: Appointment[];
   clients: Client[];
   /** Salão da sessão logada (nome/logo/contato exibidos no portal). */
-  salon?: Pick<Salon, 'id' | 'name' | 'logoUrl' | 'phone' | 'address'> | null;
+  salon?: Pick<Salon, 'id' | 'name' | 'logoUrl' | 'phone' | 'address' | 'workingHours' | 'plan'> | null;
   /** Salão identificado no link público (?slug=...), para visitantes sem login. */
   salonSlug?: string;
   /** Compatibilidade com links antigos (?salao=<id>). */
@@ -133,8 +153,47 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
     [studioName, studioAddress].filter(Boolean).join(' ')
   )}`;
 
+  // Link público (/cliente/<slug>) sem login: serviços e horários vêm do
+  // banco pelas RPCs públicas. Logada como dona (prévia do portal), vale o
+  // catálogo da sessão. Sem RPC disponível, cai para o catálogo local e o
+  // agendamento público avisa em vez de fingir que gravou.
+  const isPublicBooking = !salon && Boolean(salonSlug?.trim());
+  const [publicServices, setPublicServices] = useState<ServiceItem[] | null>(null);
+  const [publicServicesLoaded, setPublicServicesLoaded] = useState(false);
+  const [publicBusySlots, setPublicBusySlots] = useState<PublicBusySlot[]>([]);
+  const [publicWorkingHours, setPublicWorkingHours] = useState<Salon['workingHours']>(null);
+  const [publicPlan, setPublicPlan] = useState<Salon['plan']>(undefined);
+  const [bookingError, setBookingError] = useState('');
+  const [bookingSubmitting, setBookingSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!isPublicBooking || !salonSlug) return;
+    let active = true;
+    void fetchPublicSalonWorkingHours(salonSlug).then((result) => {
+      if (active) setPublicWorkingHours(result);
+    });
+    void fetchPublicSalonPlan(salonSlug).then((result) => {
+      if (active && result) setPublicPlan(result);
+    });
+    void fetchPublicSalonServices(salonSlug).then((result) => {
+      if (!active) return;
+      setPublicServices(result);
+      setPublicServicesLoaded(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isPublicBooking, salonSlug]);
+
   // Booking Form State
-  const activeServices = services.filter((s) => s.active);
+  const effectiveServices = publicServices ?? services;
+  const activeServices = effectiveServices.filter((s) => s.active);
+  const mainServices = activeServices.filter(
+    (s) => s.category !== 'nailart' && s.id !== 'srv-remocao'
+  );
+  const extraServices = activeServices.filter(
+    (s) => s.category === 'nailart' || s.id === 'srv-remocao'
+  );
   const [selectedServiceId, setSelectedServiceId] = useState<string>(
     initialSelectedServiceId || 'srv-fibra'
   );
@@ -142,12 +201,12 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
   const [date, setDate] = useState<string>(() => {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
-    return tomorrow.toISOString().split('T')[0];
+    return localDateString(tomorrow);
   });
-  const [time, setTime] = useState<string>('10:00');
+  const [time, setTime] = useState<string>('');
   const [clientName, setClientName] = useState('');
   const [clientPhone, setClientPhone] = useState('');
-  const [preferredShape, setPreferredShape] = useState('amendoada');
+  const [preferredShape, setPreferredShape] = useState('');
   const [notes, setNotes] = useState('');
   const [bookingSuccess, setBookingSuccess] = useState<Appointment | null>(null);
 
@@ -156,20 +215,90 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
   const [foundAppointments, setFoundAppointments] = useState<Appointment[] | null>(null);
   const [searchedClient, setSearchedClient] = useState<Client | null>(null);
 
-  // Available Time Slots
-  const timeSlots = ['09:00', '10:30', '13:00', '14:30', '16:00', '17:30'];
+  useEffect(() => {
+    if (mainServices.length === 0) return;
+    if (!mainServices.some((service) => service.id === selectedServiceId)) {
+      setSelectedServiceId(mainServices[0].id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [publicServices]);
+
+  useEffect(() => {
+    if (!isPublicBooking || !salonSlug) return;
+    let active = true;
+    void fetchPublicBusySlots(salonSlug, date).then((result) => {
+      if (active && result) setPublicBusySlots(result);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isPublicBooking, salonSlug, date]);
 
   // Calculate totals
-  const mainService = services.find((s) => s.id === selectedServiceId) || services[0];
-  const selectedExtras = services.filter((s) => selectedExtraIds.includes(s.id));
+  const mainService =
+    effectiveServices.find((s) => s.id === selectedServiceId) || mainServices[0] || effectiveServices[0];
+  const selectedExtras = effectiveServices.filter((s) => selectedExtraIds.includes(s.id));
   const totalPrice = (mainService?.price || 0) + selectedExtras.reduce((acc, s) => acc + s.price, 0);
   const totalDuration = (mainService?.durationMinutes || 0) + selectedExtras.reduce((acc, s) => acc + s.durationMinutes, 0);
 
+  // Horários oferecidos: só dentro do funcionamento do estúdio (dias,
+  // abertura/fechamento e pausa configurados pela dona; sem configuração,
+  // padrão seg–sáb 9h–18h), cabendo a duração do serviço, sem sobrepor
+  // agendamento existente e sem horário passado no dia atual.
+  const effectiveWorkingHours = salon?.workingHours ?? publicWorkingHours ?? null;
+  const busySlotsForDate = isPublicBooking
+    ? publicBusySlots.map((slot) => ({
+        time: slot.time,
+        durationMinutes: slot.durationMinutes,
+        status: 'agendado' as const,
+      }))
+    : appointments
+        .filter((appointment) => appointment.date === date)
+        .map((appointment) => ({
+          time: appointment.time,
+          durationMinutes: appointment.durationMinutes,
+          status: appointment.status,
+        }));
+  const timeSlots = generateAvailableSlots({
+    date,
+    durationMinutes: totalDuration || mainService?.durationMinutes || 60,
+    workingHours: effectiveWorkingHours,
+    busy: busySlotsForDate,
+  });
+  const effectivePlan = salon?.plan ?? publicPlan;
+  const portalLockedByPlan = Boolean(
+    effectivePlan && !hasFeature(effectivePlan, 'portal_cliente')
+  );
+  const selectedWeekday = weekdayKeyForDate(date);
+  const isClosedOnSelectedDate = selectedWeekday
+    ? !normalizeWorkingHours(effectiveWorkingHours).days[selectedWeekday].open
+    : false;
+
+  // Mantém o horário escolhido dentro dos oferecidos (troca de dia/serviço
+  // pode invalidar a escolha anterior).
+  useEffect(() => {
+    if (time && timeSlots.includes(time)) return;
+    setTime(timeSlots[0] ?? '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [date, timeSlots.join(',')]);
+
   // Check if slot is taken
   const isSlotBooked = (checkTime: string) => {
-    return appointments.some(
-      (a) => a.date === date && a.time === checkTime && a.status !== 'cancelado'
-    );
+    const duration = totalDuration || mainService?.durationMinutes || 60;
+    if (isPublicBooking) {
+      return isSlotBookedByOverlap(
+        publicBusySlots.map((slot) => ({
+          date,
+          time: slot.time,
+          durationMinutes: slot.durationMinutes,
+          status: 'agendado' as const,
+        })),
+        date,
+        checkTime,
+        duration
+      );
+    }
+    return isSlotBookedByOverlap(appointments, date, checkTime, duration);
   };
 
   const handleToggleExtra = (extraId: string) => {
@@ -178,10 +307,42 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
     );
   };
 
-  const handleSubmitBooking = (e: React.FormEvent) => {
+  const handleSubmitBooking = async (e: React.FormEvent) => {
     e.preventDefault();
+    setBookingError('');
     if (!clientName.trim() || !clientPhone.trim()) {
-      alert('Por favor, informe seu nome e telefone para contato.');
+      setBookingError('Informe seu nome e WhatsApp para o estúdio confirmar o horário.');
+      return;
+    }
+    if (!mainService) {
+      setBookingError('Este estúdio ainda não cadastrou serviços para agendamento online. Fale pelo WhatsApp.');
+      return;
+    }
+    if (portalLockedByPlan) {
+      setBookingError('O agendamento online não está disponível neste estúdio no momento.');
+      return;
+    }
+    if (!time || !timeSlots.includes(time)) {
+      setBookingError(
+        isClosedOnSelectedDate
+          ? 'O estúdio não atende nesse dia. Escolha outro dia, por favor.'
+          : 'Escolha um dos horários disponíveis para esse dia.'
+      );
+      return;
+    }
+    if (
+      !isWithinWorkingHours(
+        date,
+        time,
+        totalDuration || mainService.durationMinutes || 60,
+        effectiveWorkingHours
+      )
+    ) {
+      setBookingError('Esse horário está fora do funcionamento do estúdio. Escolha outro, por favor.');
+      return;
+    }
+    if (isSlotBooked(time)) {
+      setBookingError('Esse horário acabou de ser ocupado. Escolha outro horário, por favor.');
       return;
     }
 
@@ -200,15 +361,57 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
       durationMinutes: totalDuration,
       totalPrice,
       status: 'agendado',
-      notes: notes.trim() ? `Formato: ${preferredShape}. Obs: ${notes.trim()}` : `Formato preferido: ${preferredShape}`,
+      notes: [
+        preferredShape ? `Formato de unha: ${preferredShape}` : '',
+        notes.trim() ? `Obs: ${notes.trim()}` : '',
+      ]
+        .filter(Boolean)
+        .join('. '),
       paymentMethod: 'pendente',
       paid: false,
     };
 
+    if (isPublicBooking && salonSlug) {
+      // Grava no banco com checagem de conflito. Só mostra a tela de
+      // confirmação se o agendamento foi realmente registrado.
+      setBookingSubmitting(true);
+      try {
+        const result = await publicBookAppointment({
+          salonSlug,
+          clientName: clientName.trim(),
+          clientPhone: clientPhone.trim(),
+          serviceIds: allServiceIds,
+          date,
+          time,
+          notes: newAppointment.notes,
+        });
+        if (result.error) {
+          const message = result.error.toLowerCase();
+          setBookingError(
+            message.includes('ocupado') || message.includes('conflito')
+              ? 'Esse horário acabou de ser ocupado por outra cliente. Escolha outro horário, por favor.'
+              : 'Não foi possível registrar o agendamento online agora. Tente de novo ou confirme pelo WhatsApp do estúdio.'
+          );
+          const busy = await fetchPublicBusySlots(salonSlug, date);
+          if (busy) setPublicBusySlots(busy);
+          return;
+        }
+        setBookingSuccess({
+          ...newAppointment,
+          id: result.appointmentId ?? newAppointment.id,
+          totalPrice: result.totalPrice ?? newAppointment.totalPrice,
+          durationMinutes: result.durationMinutes ?? newAppointment.durationMinutes,
+        });
+      } finally {
+        setBookingSubmitting(false);
+      }
+      return;
+    }
+
     onBookAppointment(newAppointment, {
       name: clientName.trim(),
       phone: clientPhone.trim(),
-      preferredNailShape: preferredShape,
+      preferredNailShape: (preferredShape || 'amendoada') as Client['preferredNailShape'],
     });
 
     setBookingSuccess(newAppointment);
@@ -269,7 +472,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
               onClick={onGoToManicurePanel}
               className="text-xs font-semibold text-stone-500 hover:text-stone-800 px-3 py-1.5 rounded-lg border border-stone-200 hover:border-stone-400 bg-white transition-colors cursor-pointer"
             >
-              🔒 Área da Manicure
+              🔒 Área do Estúdio
             </button>
           </div>
         </div>
@@ -349,7 +552,37 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
         {/* TAB 1: AGENDAMENTO ONLINE */}
         {activeTab === 'agendar' && (
           <div>
-            {bookingSuccess ? (
+            {portalLockedByPlan ? (
+              salon ? (
+                <PlanLockedView
+                  feature="portal_cliente"
+                  currentPlan={effectivePlan}
+                  studioName={studioName}
+                />
+              ) : (
+                <div className="bg-white rounded-3xl p-8 border border-stone-200/80 shadow-xs text-center max-w-lg mx-auto space-y-3">
+                  <h2 className="text-xl font-bold font-['Playfair_Display',serif] text-stone-900">
+                    Agendamento online indisponível
+                  </h2>
+                  <p className="text-sm text-stone-600">
+                    O {studioName} não está recebendo agendamentos online no momento.
+                    {studioPhone
+                      ? ' Fale com o estúdio pelo WhatsApp para marcar seu horário.'
+                      : ''}
+                  </p>
+                  {studioPhone && (
+                    <a
+                      href={studioWhatsAppUrl(`Olá! Quero agendar um horário no ${studioName}.`)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#8B5CF6] px-5 py-2.5 text-sm font-bold text-white shadow-xs transition-all hover:bg-[#7C3AED] active:scale-95"
+                    >
+                      Chamar no WhatsApp
+                    </a>
+                  )}
+                </div>
+              )
+            ) : bookingSuccess ? (
               <div className="bg-white rounded-3xl p-8 border border-emerald-200 shadow-lg text-center max-w-lg mx-auto space-y-5 animate-in fade-in zoom-in-95">
                 <div className="w-16 h-16 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
                   <CheckCircle2 className="w-10 h-10" />
@@ -456,10 +689,15 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                     </h2>
                   </div>
 
+                  {mainServices.length === 0 && (
+                    <p className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-4 text-sm text-stone-600">
+                      {isPublicBooking && !publicServicesLoaded
+                        ? 'Carregando os serviços do estúdio...'
+                        : 'Este estúdio ainda não cadastrou serviços para agendamento online. Fale pelo WhatsApp para marcar seu horário.'}
+                    </p>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {activeServices
-                      .filter((s) => s.category === 'alongamento' || s.category === 'manicure')
-                      .map((srv) => {
+                    {mainServices.map((srv) => {
                         const isSelected = selectedServiceId === srv.id;
                         return (
                           <div
@@ -494,15 +732,14 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                       })}
                   </div>
 
-                  {/* Adicionais opcionais */}
+                  {/* Adicionais opcionais (ex.: decoração de unha) */}
+                  {extraServices.length > 0 && (
                   <div className="mt-6 pt-4 border-t border-stone-100">
                     <p className="text-xs font-bold text-stone-700 uppercase tracking-wider mb-3">
                       Adicionais Opcionais:
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {activeServices
-                        .filter((s) => s.category === 'nailart' || s.id === 'srv-remocao')
-                        .map((extra) => {
+                      {extraServices.map((extra) => {
                           const isChecked = selectedExtraIds.includes(extra.id);
                           return (
                             <label
@@ -528,6 +765,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                         })}
                     </div>
                   </div>
+                  )}
                 </div>
 
                 {/* 2. Data e Horário */}
@@ -549,41 +787,47 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                       <input
                         type="date"
                         value={date}
-                        min={new Date().toISOString().split('T')[0]}
+                        min={localDateString()}
                         onChange={(e) => setDate(e.target.value)}
                         className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6] outline-hidden bg-white"
                         required
                       />
-                      <p className="text-[11px] text-stone-400 mt-1">Atendimento de segunda a sábado.</p>
+                      <p className="text-[11px] text-stone-400 mt-1">
+                        {workingHoursSummary(effectiveWorkingHours)}
+                      </p>
                     </div>
 
                     <div>
                       <label className="block text-xs font-semibold text-stone-700 mb-2">
                         Horários Disponíveis no Dia:
                       </label>
-                      <div className="grid grid-cols-3 gap-2">
-                        {timeSlots.map((slot) => {
-                          const booked = isSlotBooked(slot);
-                          const isSelected = time === slot;
-                          return (
-                            <button
-                              type="button"
-                              key={slot}
-                              disabled={booked}
-                              onClick={() => setTime(slot)}
-                              className={`py-2 px-2 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
-                                booked
-                                  ? 'bg-stone-100 text-stone-400 border-stone-200 line-through cursor-not-allowed'
-                                  : isSelected
-                                  ? 'bg-[#8B5CF6] text-white border-[#8B5CF6] shadow-xs'
-                                  : 'bg-white text-stone-700 border-stone-200 hover:border-[#8B5CF6]'
-                              }`}
-                            >
-                              {slot}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      {timeSlots.length === 0 ? (
+                        <p className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-4 text-sm text-stone-600">
+                          {isClosedOnSelectedDate
+                            ? 'O estúdio não atende nesse dia. Escolha outro dia no calendário ao lado.'
+                            : 'Não há horários livres nesse dia para esse serviço. Tente outro dia ou fale com o estúdio pelo WhatsApp.'}
+                        </p>
+                      ) : (
+                        <div className="grid max-h-56 grid-cols-3 gap-2 overflow-y-auto pr-1">
+                          {timeSlots.map((slot) => {
+                            const isSelected = time === slot;
+                            return (
+                              <button
+                                type="button"
+                                key={slot}
+                                onClick={() => setTime(slot)}
+                                className={`py-2 px-2 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-[#8B5CF6] text-white border-[#8B5CF6] shadow-xs'
+                                    : 'bg-white text-stone-700 border-stone-200 hover:border-[#8B5CF6]'
+                                }`}
+                              >
+                                {slot}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -632,13 +876,14 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                     <div>
                       <label className="block text-xs font-semibold text-stone-700 mb-1">
-                        Formato de Unha Desejado:
+                        Formato de unha (só se for atendimento de unhas):
                       </label>
                       <select
                         value={preferredShape}
                         onChange={(e) => setPreferredShape(e.target.value)}
                         className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6] outline-hidden bg-white"
                       >
+                        <option value="">Não se aplica / sem preferência</option>
                         <option value="amendoada">Amendoada (Almond) - Mais pedido</option>
                         <option value="quadrada">Quadrada clássica</option>
                         <option value="bailarina">Bailarina (Coffin)</option>
@@ -654,7 +899,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                       </label>
                       <input
                         type="text"
-                        placeholder="Ex: Alergia a esmalte comum, unhas roídas..."
+                        placeholder="Ex: alergia a algum produto, pele sensível, preferência de atendimento..."
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
                         className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6] outline-hidden"
@@ -682,11 +927,30 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
 
                   <button
                     type="submit"
-                    className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-gradient-to-r from-[#8B5CF6] to-[#7C3AED] hover:from-[#7C3AED] hover:to-[#6D28D9] text-white font-bold text-sm shadow-md transition-all active:scale-98 cursor-pointer"
+                    disabled={bookingSubmitting || mainServices.length === 0}
+                    className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-gradient-to-r from-[#8B5CF6] to-[#7C3AED] hover:from-[#7C3AED] hover:to-[#6D28D9] text-white font-bold text-sm shadow-md transition-all active:scale-98 cursor-pointer disabled:opacity-50"
                   >
-                    Confirmar Agendamento
+                    {bookingSubmitting ? 'Registrando...' : 'Confirmar Agendamento'}
                   </button>
                 </div>
+                {bookingError && (
+                  <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-medium text-amber-900">
+                    {bookingError}
+                    {studioPhone && (
+                      <>
+                        {' '}
+                        <a
+                          href={studioWhatsAppUrl('Olá! Tentei agendar pelo site e não consegui. Pode me ajudar?')}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-bold underline underline-offset-2"
+                        >
+                          Falar com o estúdio no WhatsApp
+                        </a>
+                      </>
+                    )}
+                  </p>
+                )}
               </form>
             )}
           </div>
@@ -845,7 +1109,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
           <div className="space-y-4">
             <div className="bg-white rounded-3xl p-6 sm:p-8 border border-stone-200 shadow-xs">
               <h2 className="text-2xl font-bold font-['Playfair_Display',serif] text-stone-900 mb-1">
-                Guia de Cuidados com suas Unhas
+                Guia de Cuidados
               </h2>
               <p className="text-xs text-stone-500 mb-6">
                 Dicas essenciais para prolongar a vida útil do seu alongamento e manter o brilho intacto.
@@ -915,7 +1179,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                 </div>
                 <div>
                   <h3 className="font-bold text-stone-900 text-sm">
-                    Já fez suas unhas com {studioName}?
+                    Já foi atendida no {studioName}?
                   </h3>
                   <p className="text-xs text-stone-500">
                     Sua opinião no Google nos ajuda muito e apoia nosso trabalho! ⭐⭐⭐⭐⭐

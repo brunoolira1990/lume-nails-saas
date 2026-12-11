@@ -11,6 +11,10 @@ import {
   supabase,
   isSupabaseConfigured,
   signInWithPassword,
+  signUpWithPassword,
+  startTrial as startTrialRpc,
+  type StartTrialInput,
+  type StartTrialResult,
   signOut,
   getSession,
   onAuthStateChange,
@@ -32,6 +36,12 @@ interface SalonContextType {
   isLoading: boolean;
   isRoleLoading: boolean;
   signIn: (email: string, password: string) => Promise<{ error: any }>;
+  signUp: (
+    email: string,
+    password: string,
+    metadata?: { nome?: string; nomeEstudio?: string }
+  ) => Promise<{ data: any; error: any }>;
+  startTrial: (input: StartTrialInput) => Promise<StartTrialResult>;
   signOut: () => Promise<void>;
   refreshSalon: () => Promise<void>;
   refreshRole: () => Promise<void>;
@@ -143,6 +153,44 @@ export function SalonContextProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const handleSignUp = useCallback(
+    async (
+      email: string,
+      password: string,
+      metadata?: { nome?: string; nomeEstudio?: string }
+    ) => {
+      try {
+        const { data, error } = await signUpWithPassword(email, password, metadata);
+        return { data, error };
+      } catch (err: any) {
+        return { data: null, error: err };
+      }
+    },
+    []
+  );
+
+  const handleStartTrial = useCallback(
+    async (input: StartTrialInput) => {
+      const result = await startTrialRpc(input);
+      if (!result.error) {
+        // Recarrega o salão recém-criado para o painel abrir já em teste.
+        // Busca a usuária da sessão (não do estado): logo após o cadastro
+        // o contexto ainda pode não ter recebido o evento de login.
+        const { data } = await getSession();
+        const sessionUser = data?.session?.user;
+        if (sessionUser) {
+          setUser(sessionUser);
+          setCurrentUser(sessionUser);
+          const userSalon = await fetchUserSalon(sessionUser.id);
+          setSalon(userSalon);
+          if (userSalon) setCurrentSalonId(userSalon.id);
+        }
+      }
+      return result;
+    },
+    []
+  );
+
   const handleSignOut = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -188,6 +236,8 @@ export function SalonContextProvider({ children }: { children: ReactNode }) {
         isLoading,
         isRoleLoading,
         signIn: handleSignIn,
+        signUp: handleSignUp,
+        startTrial: handleStartTrial,
         signOut: handleSignOut,
         refreshSalon: handleRefreshSalon,
         refreshRole: handleRefreshRole,

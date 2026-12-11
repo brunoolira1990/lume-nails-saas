@@ -5,11 +5,36 @@ import { ClientsView } from './components/ClientsView';
 import { ServicesView } from './components/ServicesView';
 import { FinancialView } from './components/FinancialView';
 import { PolishStudioView } from './components/PolishStudioView';
+import { WorkingHoursView } from './components/WorkingHoursView';
+import { PlanLockedModal, PlanLockedView } from './components/PlanLockedView';
+import { RemindersView } from './components/RemindersView';
+import {
+  QR_RISK_WARNING_VERSION,
+  dueReminders,
+  normalizeReminderConfig,
+  type ReminderKind,
+  type SentReminder,
+} from './lib/reminders';
+import { PLAN_LABELS, hasFeature, type PlanFeature } from './lib/plans';
 import { AppointmentModal } from './components/AppointmentModal';
 import { QuickMessagesModal } from './components/QuickMessagesModal';
 import { LandingPageView } from './components/LandingPageView';
 import { ClientPortalView } from './components/ClientPortalView';
 import { ManicureLoginModal } from './components/ManicureLoginModal';
+import {
+  TrialSignupModal,
+  clearPendingTrial,
+  readPendingTrial,
+} from './components/TrialSignupModal';
+import {
+  formatTrialEndDate,
+  getTrialState,
+  trialConversionWhatsAppUrl,
+  trialDaysLabel,
+  SALES_WHATSAPP_LABEL,
+} from './lib/trial';
+import { suggestedServicesForSegment, type StudioSegment } from './lib/serviceCategories';
+import type { SalonPlan } from './types';
 import { ShareClientLinkModal } from './components/ShareClientLinkModal';
 import { GoogleBusinessAdminView } from './components/GoogleBusinessAdminView';
 import { AdminView } from './components/AdminView';
@@ -26,7 +51,16 @@ import {
   db,
   isSupabaseConfigured,
   checkSupabaseConnection,
+  getCurrentSalonId,
   setCurrentSalonId,
+  saveSalonWorkingHours,
+  saveReminderConfig,
+  fetchSentReminders,
+  markReminderSent,
+  unmarkReminderSent,
+  acceptReminderQrRisk,
+  fetchReminderQrAcceptance,
+  enqueueReminders,
 } from './lib/supabase';
 import type { AdminSalon } from './lib/admin';
 import {
@@ -38,6 +72,7 @@ import {
   ShieldAlert,
   Loader2,
   Eye,
+  Sparkles,
 } from 'lucide-react';
 
 export type AppViewMode = 'landing' | 'client_portal' | 'manicure_panel' | 'admin';
@@ -70,7 +105,10 @@ function AppContent() {
     isRoleLoading,
     isSuperadmin,
     signIn,
+    signUp,
+    startTrial,
     signOut: handleAuthSignOut,
+    refreshSalon,
   } = useSalon();
 
   // App View Modes
@@ -90,7 +128,13 @@ function AppContent() {
   // Auth state derived from Supabase session
   const isManicureAuthenticated = Boolean(user);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [isTrialModalOpen, setIsTrialModalOpen] = useState(false);
+  const [trialPlan, setTrialPlan] = useState<SalonPlan>('pro');
+  const [trialMode, setTrialMode] = useState<'signup' | 'complete'>('signup');
   const [isShareClientLinkModalOpen, setIsShareClientLinkModalOpen] = useState(false);
+  const [lockedFeature, setLockedFeature] = useState<PlanFeature | null>(null);
+  const [sentReminders, setSentReminders] = useState<SentReminder[]>([]);
+  const [qrAcceptedAt, setQrAcceptedAt] = useState<string | null>(null);
   const [impersonatedSalon, setImpersonatedSalon] = useState<AdminSalon | null>(null);
   // Login iniciado pelo CTA "painel": após autenticar, o superadmin segue
   // para /admin e a manicure para o painel operacional.
@@ -288,6 +332,49 @@ function AppContent() {
     }
   };
 
+  const handleStartTrial = (plan: SalonPlan = 'pro') => {
+    if (isManicureAuthenticated && salon) {
+      // Quem já tem estúdio não ganha um segundo teste: vai ao painel.
+      changeViewMode('manicure_panel');
+      return;
+    }
+    setTrialPlan(plan);
+    setTrialMode(isManicureAuthenticated ? 'complete' : 'signup');
+    setIsTrialModalOpen(true);
+  };
+
+  const handleTrialSuccess = (segment?: StudioSegment) => {
+    setIsTrialModalOpen(false);
+    setAdminIntentAfterLogin(false);
+    // Catálogo inicial gravado no banco (o portal da cliente lê de lá):
+    // fora das unhas, exemplos do segmento; nas unhas, o catálogo padrão.
+    // IDs únicos por estúdio para o upsert nunca tocar serviço de outra.
+    const suggested = suggestedServicesForSegment(segment);
+    const seed = suggested.length > 0 ? suggested : INITIAL_SERVICES;
+    const currentSalonId = getCurrentSalonId();
+    const seededServices = seed.map((service) => ({
+      ...service,
+      id: currentSalonId ? `${service.id}-${currentSalonId.slice(0, 8)}` : service.id,
+      salonId: currentSalonId || '',
+    }));
+    setServices(seededServices);
+    seededServices.forEach((service) => {
+      void db.saveService(service);
+    });
+    showToast(
+      suggested.length > 0
+        ? 'Teste grátis ativado! Deixamos serviços de exemplo do seu segmento — ajuste nomes e preços na aba Serviços.'
+        : 'Teste grátis ativado! Bem-vinda ao Lume Nails. Ajuste serviços e preços na aba Serviços.'
+    );
+    setViewMode('manicure_panel');
+    const url = new URL(window.location.href);
+    url.pathname = '/';
+    url.searchParams.set('p', 'manicure');
+    url.searchParams.delete('slug');
+    url.searchParams.delete('salao');
+    window.history.replaceState(null, '', url.toString());
+  };
+
   const handleSuccessLogin = () => {
     setIsLoginModalOpen(false);
 
@@ -318,7 +405,7 @@ function AppContent() {
     url.searchParams.delete('slug');
     url.searchParams.delete('salao');
     window.history.replaceState(null, '', url.toString());
-    showToast('Acesso autorizado! Bem-vinda ao painel da manicure.');
+    showToast('Acesso autorizado! Bem-vinda ao painel do seu estúdio.');
   };
 
   const handleLogout = async () => {
@@ -331,8 +418,36 @@ function AppContent() {
     url.searchParams.delete('slug');
     url.searchParams.delete('salao');
     window.history.replaceState(null, '', url.toString());
-    showToast('Você saiu do painel da manicure.');
+    showToast('Você saiu do painel do estúdio.');
   };
+
+  // Cadastro com confirmação de e-mail: ao logar pela primeira vez sem
+  // salão, conclui a criação do estúdio em teste com os dados guardados.
+  const [pendingTrialTried, setPendingTrialTried] = useState(false);
+  useEffect(() => {
+    if (pendingTrialTried || isLoading || isRoleLoading) return;
+    if (!isManicureAuthenticated || salon || isSuperadmin) return;
+    const pending = readPendingTrial();
+    if (!pending) return;
+    if (user?.email && pending.email.toLowerCase() !== user.email.toLowerCase()) return;
+    setPendingTrialTried(true);
+    void startTrial({
+      studioName: pending.studioName,
+      phone: pending.phone,
+      plan: pending.plan,
+      segment: pending.segment,
+    }).then((result) => {
+      if (!result.error) {
+        clearPendingTrial();
+        handleTrialSuccess(pending.segment);
+      } else {
+        // Ex.: já tinha estúdio/teste. Não tenta de novo a cada login.
+        clearPendingTrial();
+        showToast('Sua conta já existe. Se precisar de ajuda com o acesso, fale no WhatsApp.');
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingTrialTried, isLoading, isRoleLoading, isManicureAuthenticated, salon, isSuperadmin, user]);
 
   // Proteção de rota /admin: usuário autenticado sem a role superadmin é
   // enviado ao painel normal com mensagem de acesso negado.
@@ -356,7 +471,7 @@ function AppContent() {
       showToast('Acesso autorizado. Bem-vindo ao painel administrativo.');
     } else {
       changeViewMode('manicure_panel');
-      showToast('Acesso autorizado! Bem-vinda ao painel da manicure.');
+      showToast('Acesso autorizado! Bem-vinda ao painel do seu estúdio.');
     }
   }, [adminIntentAfterLogin, isAuthPending, isManicureAuthenticated, isSuperadmin]);
 
@@ -579,6 +694,10 @@ function AppContent() {
 
   // Quick WhatsApp Message modal opener
   const handleOpenQuickMessages = (client?: Client, appointment?: Appointment) => {
+    if (salon && !hasFeature(salon.plan, 'mensagens_whatsapp')) {
+      setLockedFeature('mensagens_whatsapp');
+      return;
+    }
     setQuickMessageClient(client || null);
     setQuickMessageAppointment(appointment || null);
     setIsQuickMessagesOpen(true);
@@ -740,6 +859,87 @@ function AppContent() {
     }
   };
 
+  const trialState = getTrialState(salon);
+  const currentPlan = impersonatedSalon?.plan ?? salon?.plan ?? 'basico';
+  const isTrialAccount = salon?.status === 'trial' && !impersonatedSalon;
+  const canUse = (feature: PlanFeature) => hasFeature(currentPlan, feature);
+  const lockedViewProps = {
+    currentPlan,
+    studioName: impersonatedSalon?.nome || salon?.name,
+    isTrial: isTrialAccount,
+  };
+
+  // Compartilhar o link e mensagens rápidas são do Portal/Pro: sem o plano,
+  // abre a explicação de upgrade em vez de fingir que funciona.
+  useEffect(() => {
+    if (!salon || !canUse('lembretes')) {
+      setSentReminders([]);
+      return;
+    }
+    let active = true;
+    void fetchSentReminders().then((result) => {
+      if (active) setSentReminders(result);
+    });
+    void fetchReminderQrAcceptance().then((result) => {
+      if (active) setQrAcceptedAt(result);
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [salon?.id, currentPlan]);
+
+  const remindersDueCount =
+    salon && canUse('lembretes')
+      ? dueReminders(
+          appointments,
+          normalizeReminderConfig(salon.reminderConfig ?? null),
+          salon.name,
+          sentReminders
+        ).length
+      : 0;
+
+  const handleMarkReminder = async (appointmentId: string, kind: ReminderKind) => {
+    const result = await markReminderSent(appointmentId, kind);
+    if (!result.error) {
+      setSentReminders((prev) =>
+        prev.some((item) => item.appointmentId === appointmentId && item.kind === kind)
+          ? prev
+          : [
+              ...prev,
+              {
+                appointmentId,
+                kind,
+                channel: 'whatsapp_manual',
+                sentAt: new Date().toISOString(),
+              },
+            ]
+      );
+    }
+    return result;
+  };
+
+  const handleUnmarkReminder = async (appointmentId: string, kind: ReminderKind) => {
+    const result = await unmarkReminderSent(appointmentId, kind);
+    if (!result.error) {
+      setSentReminders((prev) =>
+        prev.filter((item) => !(item.appointmentId === appointmentId && item.kind === kind))
+      );
+    }
+    return result;
+  };
+
+  const handleShareClientLink = () => {
+    if (salon && !canUse('portal_cliente')) {
+      setLockedFeature('portal_cliente');
+      return;
+    }
+    setIsShareClientLinkModalOpen(true);
+  };
+  const isTrialExpired = trialState.kind === 'expired' && !isSuperadmin && !impersonatedSalon;
+  const hasNoSalonYet =
+    isManicureAuthenticated && !salon && !isSuperadmin && !impersonatedSalon && !isLoading && !isRoleLoading;
+
   // While Supabase auth session is loading, show a neutral loading state
   if (isLoading && !isManicureAuthenticated && viewMode === 'landing') {
     return (
@@ -798,7 +998,8 @@ function AppContent() {
           }}
           onGoToClientPortal={() => changeViewMode('client_portal')}
           onGoToManicurePanel={handleGoToManicurePanel}
-          onShareClientLink={() => setIsShareClientLinkModalOpen(true)}
+          onStartTrial={handleStartTrial}
+          onShareClientLink={handleShareClientLink}
           isManicureLoggedIn={isManicureAuthenticated}
         />
       )}
@@ -819,6 +1020,8 @@ function AppContent() {
                     logoUrl: salon.logoUrl,
                     phone: salon.phone,
                     address: salon.address,
+                    workingHours: salon.workingHours ?? null,
+                    plan: salon.plan,
                   }
                 : null
           }
@@ -828,7 +1031,7 @@ function AppContent() {
           onBookAppointment={handleClientSelfBooking}
           onBackToHome={() => changeViewMode('landing')}
           onGoToManicurePanel={handleGoToManicurePanel}
-          onShareClientLink={() => setIsShareClientLinkModalOpen(true)}
+          onShareClientLink={handleShareClientLink}
         />
       )}
 
@@ -846,7 +1049,7 @@ function AppContent() {
               Painel Lume
             </h2>
             <p className="text-xs text-stone-600 mb-6 leading-relaxed">
-              Esta área contém os dados da agenda, controle de clientes e o fluxo de caixa do estúdio <strong>Lume Nails</strong>. Faça o login de profissional para prosseguir.
+              Esta área contém os dados da agenda, controle de clientes e o fluxo de caixa do estúdio <strong>Lume Nails</strong>. Faça o login para prosseguir.
             </p>
             <div className="space-y-3">
               <button
@@ -861,6 +1064,92 @@ function AppContent() {
                 className="w-full py-2.5 rounded-xl border border-stone-200 text-stone-600 text-xs font-semibold hover:bg-stone-50 transition-colors cursor-pointer"
               >
                 Voltar para a Página Inicial
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2.0 LOGADA, MAS SEM ESTÚDIO: concluir o teste grátis */}
+      {viewMode === 'manicure_panel' && hasNoSalonYet && (
+        <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-3xl border border-[#E3DFFD]/80 bg-white p-8 text-center shadow-xl">
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#F5F3FF] text-[#8B5CF6] ring-1 ring-[#C4B5FD]/60">
+              <Sparkles className="h-8 w-8" />
+            </div>
+            <span className="rounded-full border border-[#E3DFFD] bg-[#F5F3FF] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[#7C3AED]">
+              Falta um passo
+            </span>
+            <h2 className="mt-3 text-2xl font-bold tracking-tight text-zinc-900">
+              Crie o seu estúdio e comece o teste grátis
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-zinc-600">
+              Sua conta já está pronta. Informe o nome do estúdio e o que você faz (unhas,
+              sobrancelha, estética...) para usar o Lume Nails grátis por 7 dias, sem cartão.
+            </p>
+            <div className="mt-6 space-y-2">
+              <button
+                onClick={() => handleStartTrial('pro')}
+                className="w-full rounded-xl bg-gradient-to-r from-purple-600 to-purple-700 py-3 text-sm font-semibold text-white shadow-md shadow-purple-600/20 transition-all hover:from-purple-700 hover:to-purple-800 cursor-pointer"
+              >
+                Começar teste grátis de 7 dias
+              </button>
+              <button
+                onClick={() => void handleLogout()}
+                className="w-full rounded-xl border border-zinc-200 py-2.5 text-xs font-semibold text-zinc-600 transition-colors hover:bg-zinc-50 cursor-pointer"
+              >
+                Sair da conta
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2.0.1 TESTE GRÁTIS EXPIRADO: bloqueio suave, dados preservados */}
+      {viewMode === 'manicure_panel' && isManicureAuthenticated && isTrialExpired && salon && (
+        <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-3xl border border-purple-200 bg-white p-8 text-center shadow-xl">
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-purple-50 text-purple-700 ring-1 ring-purple-200">
+              <Sparkles className="h-8 w-8" />
+            </div>
+            <span className="rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-purple-800">
+              Teste grátis encerrado
+            </span>
+            <h2 className="mt-3 text-2xl font-bold tracking-tight text-zinc-900">
+              Seu teste de 7 dias terminou
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-zinc-600">
+              {trialState.kind === 'expired' && trialState.endsAt
+                ? `O teste do estúdio ${salon.name} foi até ${formatTrialEndDate(trialState.endsAt)}. `
+                : `O teste do estúdio ${salon.name} chegou ao fim. `}
+              Seus dados (agenda, clientes e serviços) continuam salvos. Assine um plano para
+              voltar a usar o painel de onde parou.
+            </p>
+            <div className="mt-6 space-y-2">
+              <a
+                href={trialConversionWhatsAppUrl(salon.name)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block w-full rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white shadow-md shadow-emerald-600/20 transition-all hover:bg-emerald-700"
+              >
+                Assinar pelo WhatsApp {SALES_WHATSAPP_LABEL}
+              </a>
+              <button
+                onClick={() => {
+                  changeViewMode('landing');
+                  window.setTimeout(() => {
+                    document.getElementById('planos')?.scrollIntoView({ behavior: 'smooth' });
+                  }, 50);
+                }}
+                className="w-full rounded-xl bg-gradient-to-r from-purple-600 to-purple-700 py-3 text-sm font-semibold text-white shadow-md shadow-purple-600/20 transition-all hover:from-purple-700 hover:to-purple-800 cursor-pointer"
+              >
+                Ver planos e assinar online
+              </button>
+              <button
+                onClick={() => void handleLogout()}
+                className="w-full rounded-xl border border-zinc-200 py-2.5 text-xs font-semibold text-zinc-600 transition-colors hover:bg-zinc-50 cursor-pointer"
+              >
+                Sair da conta
               </button>
             </div>
           </div>
@@ -907,6 +1196,8 @@ function AppContent() {
 
       {viewMode === 'manicure_panel' &&
         isManicureAuthenticated &&
+        !hasNoSalonYet &&
+        !isTrialExpired &&
         !(salon?.status === 'inativo' && !isSuperadmin) && (
         <>
           {/* Top Navigation */}
@@ -916,12 +1207,20 @@ function AppContent() {
             onNewAppointment={() => handleOpenNewAppointment()}
             todayAppointmentsCount={todayAppointmentsCount}
             onSwitchToPublic={() => changeViewMode('landing')}
-            onShareClientLink={() => setIsShareClientLinkModalOpen(true)}
+            onShareClientLink={handleShareClientLink}
             onLogout={handleLogout}
             salonName={impersonatedSalon?.nome || salon?.name}
             salonLogoUrl={impersonatedSalon ? undefined : salon?.logoUrl}
             isSuperadmin={isSuperadmin}
             onOpenAdmin={handleOpenAdmin}
+            lockedTabs={{
+              lembretes: !canUse('lembretes'),
+              financeiro: !canUse('financeiro'),
+              estudio: !canUse('esmalteca'),
+              google: !canUse('google_avaliacoes'),
+            }}
+            planLabel={`Plano ${PLAN_LABELS[currentPlan]}${isTrialAccount ? ' (teste grátis)' : ''}`}
+            remindersDueCount={remindersDueCount}
           />
 
           {impersonatedSalon && (
@@ -941,6 +1240,26 @@ function AppContent() {
             </div>
           )}
 
+          {trialState.kind === 'active' && !impersonatedSalon && (
+            <div className="border-b border-purple-200 bg-purple-50 px-4 py-2.5 text-xs text-purple-950 sm:px-6 lg:px-8">
+              <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <Sparkles className="h-3.5 w-3.5 text-purple-700" />
+                  Teste grátis do plano {PLAN_LABELS[currentPlan]}: {trialDaysLabel(trialState.daysRemaining)} (até{' '}
+                  {formatTrialEndDate(trialState.endsAt)}). Sem cartão cadastrado.
+                </span>
+                <a
+                  href={trialConversionWhatsAppUrl(salon?.name)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-lg border border-purple-300 bg-white px-2.5 py-1 font-bold text-purple-900 transition-colors hover:bg-purple-100"
+                >
+                  Quero assinar
+                </a>
+              </div>
+            </div>
+          )}
+
           {/* Quick Notice Banner inside Manicure Panel */}
           <div className="bg-white border-b border-[#E3DFFD]/60 py-2 px-4 sm:px-6 lg:px-8 text-xs text-stone-600 flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -955,7 +1274,7 @@ function AppContent() {
             </div>
             <div className="flex items-center gap-3">
               <button
-                onClick={() => setIsShareClientLinkModalOpen(true)}
+                onClick={handleShareClientLink}
                 className="text-[#7C3AED] hover:text-[#6D28D9] font-bold flex items-center gap-1 cursor-pointer"
               >
                 <Share2 className="w-3.5 h-3.5" />
@@ -1005,7 +1324,58 @@ function AppContent() {
               />
             )}
 
-            {currentTab === 'financeiro' && (
+            {currentTab === 'horarios' && (
+              <WorkingHoursView
+                initialHours={salon?.workingHours ?? null}
+                readOnly={Boolean(impersonatedSalon) || !salon}
+                onSave={async (hours) => {
+                  const result = await saveSalonWorkingHours(hours);
+                  if (!result.error) {
+                    await refreshSalon();
+                    showToast('Horários de funcionamento salvos!');
+                  }
+                  return result;
+                }}
+              />
+            )}
+
+            {currentTab === 'lembretes' && !canUse('lembretes') && (
+              <PlanLockedView feature="lembretes" {...lockedViewProps} />
+            )}
+            {currentTab === 'lembretes' && canUse('lembretes') && (
+              <RemindersView
+                appointments={appointments}
+                studioName={impersonatedSalon?.nome || salon?.name || 'Lume Nails'}
+                initialConfig={salon?.reminderConfig ?? null}
+                sentReminders={sentReminders}
+                readOnly={Boolean(impersonatedSalon) || !salon}
+                onSaveConfig={async (config) => {
+                  const result = await saveReminderConfig(config);
+                  if (!result.error) {
+                    await refreshSalon();
+                    showToast('Configuração de lembretes salva!');
+                  }
+                  return result;
+                }}
+                onMarkSent={handleMarkReminder}
+                onUnmarkSent={handleUnmarkReminder}
+                currentPlan={currentPlan}
+                qrAcceptedAt={qrAcceptedAt}
+                onAcceptQrRisk={async () => {
+                  const result = await acceptReminderQrRisk(QR_RISK_WARNING_VERSION);
+                  if (!result.error) {
+                    setQrAcceptedAt(result.acceptedAt ?? new Date().toISOString());
+                  }
+                  return { error: result.error };
+                }}
+                onEnqueueAutomatic={(jobs) => enqueueReminders(jobs)}
+              />
+            )}
+
+            {currentTab === 'financeiro' && !canUse('financeiro') && (
+              <PlanLockedView feature="financeiro" {...lockedViewProps} />
+            )}
+            {currentTab === 'financeiro' && canUse('financeiro') && (
               <FinancialView
                 transactions={transactions}
                 onAddTransaction={handleAddTransaction}
@@ -1013,15 +1383,25 @@ function AppContent() {
               />
             )}
 
-            {currentTab === 'estudio' && (
+            {currentTab === 'estudio' && !canUse('esmalteca') && (
+              <PlanLockedView feature="esmalteca" {...lockedViewProps} />
+            )}
+            {currentTab === 'estudio' && canUse('esmalteca') && (
               <PolishStudioView
                 polishes={polishes}
                 onAddPolish={handleAddPolish}
                 onDeletePolish={handleDeletePolish}
+                canUseSimulator={canUse('simulador')}
+                currentPlan={currentPlan}
+                studioName={impersonatedSalon?.nome || salon?.name}
+                isTrial={isTrialAccount}
               />
             )}
 
-            {currentTab === 'google' && (
+            {currentTab === 'google' && !canUse('google_avaliacoes') && (
+              <PlanLockedView feature="google_avaliacoes" {...lockedViewProps} />
+            )}
+            {currentTab === 'google' && canUse('google_avaliacoes') && (
               <GoogleBusinessAdminView />
             )}
           </main>
@@ -1077,6 +1457,18 @@ function AppContent() {
         }}
         onSuccessLogin={handleSuccessLogin}
         onSignIn={signIn}
+        onStartTrial={() => handleStartTrial('pro')}
+      />
+
+      <TrialSignupModal
+        isOpen={isTrialModalOpen}
+        mode={trialMode}
+        initialPlan={trialPlan}
+        onClose={() => setIsTrialModalOpen(false)}
+        onSignUp={signUp}
+        onStartTrial={startTrial}
+        onSuccess={handleTrialSuccess}
+        onGoToLogin={() => setIsLoginModalOpen(true)}
       />
 
       {/* Share Client Link Modal */}
@@ -1086,6 +1478,13 @@ function AppContent() {
         salonSlug={impersonatedSalon?.slug || salon?.slug || publicSalonSlug || undefined}
         salonId={impersonatedSalon?.id || salon?.id || publicSalonId || undefined}
         studioName={impersonatedSalon?.nome || salon?.name}
+      />
+
+      <PlanLockedModal
+        isOpen={lockedFeature !== null}
+        onClose={() => setLockedFeature(null)}
+        feature={lockedFeature ?? 'portal_cliente'}
+        {...lockedViewProps}
       />
 
       {/* Toast Notification */}

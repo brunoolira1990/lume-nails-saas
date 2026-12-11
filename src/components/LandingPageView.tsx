@@ -33,7 +33,8 @@ import {
 } from './ui/accordion';
 import { cn } from '@/lib/utils';
 import { fetchPublicCheckoutLinks, type CheckoutLinks } from '@/lib/saasSettings';
-import type { ServiceItem } from '../types';
+import { personalizadoWhatsAppUrl } from '../lib/plans';
+import type { SalonPlan, ServiceItem } from '../types';
 
 /**
  * Contato comercial do site de vendas do Lume Nails (suporte a quem quer
@@ -56,6 +57,8 @@ export interface LandingPageViewProps {
   onGoToBooking: (serviceId?: string) => void;
   onGoToClientPortal: () => void;
   onGoToManicurePanel: () => void;
+  /** Abre o cadastro do teste grátis de 7 dias (plano pré-selecionado). */
+  onStartTrial?: (plan?: SalonPlan) => void;
   onShareClientLink?: () => void;
   isManicureLoggedIn?: boolean;
 }
@@ -68,9 +71,10 @@ export interface LandingFeature {
 }
 
 export interface LandingPlan {
-  id: string;
+  id: SalonPlan;
   name: string;
-  price: number;
+  /** null = sob consulta (Personalizado, sem checkout automático). */
+  price: number | null;
   description: string;
   features: string[];
   cta: string;
@@ -120,9 +124,10 @@ const PLANS: LandingPlan[] = [
     price: 49,
     description: 'Para organizar o essencial do estúdio',
     features: [
-      'Agenda online 24h',
+      'Agenda do estúdio',
       'Cadastro de clientes e fichas',
       'Catálogo de serviços e preços',
+      'Horários de funcionamento',
       'Acesso pelo celular',
     ],
     cta: 'Assinar Agora',
@@ -135,9 +140,10 @@ const PLANS: LandingPlan[] = [
     features: [
       'Tudo do plano Básico',
       'Gestão financeira e fluxo de caixa',
-      'Portal da Cliente',
+      'Portal da Cliente (agendamento online)',
       'Cartão fidelidade digital',
-      'Esmalteca e estoque',
+      'Esmalteca (para quem faz unhas)',
+      'Lembretes e mensagens de WhatsApp',
     ],
     cta: 'Assinar Pro',
     highlighted: true,
@@ -149,25 +155,50 @@ const PLANS: LandingPlan[] = [
     description: 'Para quem quer ir além',
     features: [
       'Tudo do plano Pro',
-      'Gestão de avaliações no Google',
+      'Google e avaliações do estúdio',
       'Simulador de unhas',
+      'Lembrete automático via WhatsApp oficial',
       'Suporte prioritário no WhatsApp',
       'Acompanhamento de implantação',
     ],
     cta: 'Assinar Premium',
   },
+  {
+    id: 'personalizado',
+    name: 'Personalizado',
+    price: null,
+    description: 'O sistema adaptado ao seu estúdio',
+    features: [
+      'Tudo do plano Premium',
+      'Adaptado às funções do seu estúdio',
+      'Outras áreas e fluxos próprios',
+      'Implantação acompanhada',
+      'Proposta montada com você',
+    ],
+    cta: 'Montar minha proposta',
+  },
 ];
 
 const FAQS: LandingFaq[] = [
+  {
+    question: 'Só serve para manicure?',
+    answer:
+      'Não. O Lume Nails nasceu com as manicures (tem até esmalteca e simulador de unhas), mas você cadastra os serviços do seu estúdio do seu jeito: design de sobrancelha, limpeza de pele, extensão de cílios, depilação, massagem e o que mais você atender, cada um com preço, duração e categoria próprios. No teste grátis você já escolhe o seu segmento e começa com exemplos da sua área.',
+  },
   {
     question: 'Preciso instalar algum programa?',
     answer:
       'Não. O Lume Nails funciona no navegador, no computador e no celular. Você entra com seu login e já começa a usar.',
   },
   {
+    question: 'Como funciona o teste grátis de 7 dias?',
+    answer:
+      'Você cria sua conta aqui no site, sem cartão de crédito, e usa o sistema por 7 dias no seu estúdio. Se quiser continuar depois do teste, assina o plano que preferir pelo site ou pelo WhatsApp — seus dados ficam salvos. Se não quiser, é só não assinar: nada é cobrado.',
+  },
+  {
     question: 'Como começo a usar no meu estúdio?',
     answer:
-      'Fale com nosso time pelo WhatsApp. A gente ajuda a configurar seus serviços, horários e o link de agendamento do seu estúdio.',
+      'Comece pelo teste grátis de 7 dias aqui no site ou fale com nosso time pelo WhatsApp. A gente ajuda a configurar seus serviços, horários e o link de agendamento do seu estúdio.',
   },
   {
     question: 'O portal da cliente funciona no celular?',
@@ -247,6 +278,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
   onGoToBooking,
   onGoToClientPortal,
   onGoToManicurePanel,
+  onStartTrial,
   isManicureLoggedIn = false,
 }) => {
   const [checkoutLinks, setCheckoutLinks] = useState<CheckoutLinks | null>(null);
@@ -330,14 +362,13 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               <Lock className="mr-1.5 h-3.5 w-3.5 text-purple-600" />
               {isManicureLoggedIn ? 'Painel' : 'Entrar'}
             </Button>
-            <CheckoutButton
-              href={proCheckoutUrl}
+            <Button
               className="h-9 rounded-xl bg-gradient-to-r from-purple-600 to-purple-700 px-2.5 text-xs font-semibold shadow-sm shadow-purple-600/20 hover:from-purple-700 hover:to-purple-800 sm:px-4 sm:text-sm"
-              onMissingLink={onGoToManicurePanel}
+              onClick={() => onStartTrial?.('pro')}
             >
-              Assinar Agora
+              Testar 7 dias grátis
               <ArrowRight className="ml-1 hidden h-3.5 w-3.5 sm:inline" />
-            </CheckoutButton>
+            </Button>
             <Button
               variant="ghost"
               size="icon"
@@ -384,6 +415,17 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <Lock className="h-3.5 w-3.5 text-purple-600" />
                 {isManicureLoggedIn ? 'Ir para o Painel' : 'Entrar'}
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onStartTrial?.('pro');
+                }}
+                className="flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-purple-700 px-3 py-2.5 text-sm font-semibold text-white transition-colors hover:from-purple-700 hover:to-purple-800"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Testar 7 dias grátis
+              </button>
             </nav>
           </div>
         )}
@@ -423,32 +465,33 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             </h1>
 
             <p className="mx-auto mt-6 max-w-xl text-lg leading-relaxed text-zinc-600 lg:mx-0">
-              Agenda, clientes, financeiro e portal da cliente em um só lugar. Menos planilhas, menos
-              mensagens perdidas e mais tempo para o que só você sabe fazer: encantar suas clientes.
+              Agenda, clientes, financeiro e portal da cliente em um só lugar — para manicure,
+              sobrancelha, limpeza de pele, cílios e outros serviços de beleza. Menos planilhas,
+              menos mensagens perdidas e mais tempo para encantar suas clientes.
             </p>
 
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row lg:justify-start">
-              <CheckoutButton
-                href={proCheckoutUrl}
+              <Button
                 size="lg"
                 className="h-12 w-full rounded-xl bg-gradient-to-r from-purple-600 to-purple-700 px-6 text-base font-semibold shadow-lg shadow-purple-600/20 hover:from-purple-700 hover:to-purple-800 sm:w-auto"
+                onClick={() => onStartTrial?.('pro')}
+              >
+                Testar 7 dias grátis
+                <ArrowRight className="ml-1 h-4 w-4" />
+              </Button>
+              <CheckoutButton
+                href={proCheckoutUrl}
+                variant="outline"
+                size="lg"
+                className="h-12 w-full rounded-xl border-zinc-300 bg-white px-6 text-base font-semibold text-zinc-800 hover:bg-zinc-50 sm:w-auto"
                 onMissingLink={onGoToManicurePanel}
               >
                 Assinar Agora
-                <ArrowRight className="ml-1 h-4 w-4" />
               </CheckoutButton>
-              <Button
-                variant="outline"
-                size="lg"
-                asChild
-                className="h-12 w-full rounded-xl border-zinc-300 bg-white px-6 text-base font-semibold text-zinc-800 hover:bg-zinc-50 sm:w-auto"
-              >
-                <a href="#funcionalidades">
-                  Conhecer o Sistema
-                  <ChevronRight className="ml-1 h-4 w-4" />
-                </a>
-              </Button>
             </div>
+            <p className="mt-3 text-xs text-zinc-500">
+              Teste sem cartão de crédito. Depois dos 7 dias, você assina só se quiser continuar.
+            </p>
 
             <button
               type="button"
@@ -686,7 +729,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           </div>
 
           <p className="mt-8 text-center text-xs text-zinc-500">
-            Também incluso: Esmalteca, simulador de unhas e gestão do Google Meu Negócio.
+            Também incluso: esmalteca e simulador de unhas para manicures, e gestão do Google Meu Negócio para todo estúdio.
           </p>
         </div>
       </section>
@@ -735,12 +778,12 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               Escolha o plano do seu estúdio
             </h2>
             <p className="mt-4 text-base leading-relaxed text-zinc-600">
-              Três planos para acompanhar o momento do seu negócio. Comece pelo essencial e evolua
-              quando precisar.
+              Planos para acompanhar o momento do seu negócio. Teste o Básico, o Pro ou o
+              Premium grátis por 7 dias, sem cartão — ou monte o Personalizado com a gente.
             </p>
           </div>
 
-          <div className="mt-14 grid grid-cols-1 items-stretch gap-6 md:grid-cols-2 lg:grid-cols-3 lg:gap-8">
+          <div className="mt-14 grid grid-cols-1 items-stretch gap-6 md:grid-cols-2 xl:grid-cols-4 lg:gap-6">
             {PLANS.map((plan) => (
               <Card
                 key={plan.id}
@@ -762,11 +805,19 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                   <p className="mt-1 text-sm text-zinc-500">{plan.description}</p>
 
                   <div className="mt-6 flex items-baseline gap-1">
-                    <span className="text-sm font-medium text-zinc-500">R$</span>
-                    <span className="text-4xl font-extrabold tracking-tight text-zinc-950">
-                      {plan.price}
-                    </span>
-                    <span className="text-sm font-medium text-zinc-500">/mês</span>
+                    {plan.price === null ? (
+                      <span className="text-3xl font-extrabold tracking-tight text-zinc-950">
+                        Sob consulta
+                      </span>
+                    ) : (
+                      <>
+                        <span className="text-sm font-medium text-zinc-500">R$</span>
+                        <span className="text-4xl font-extrabold tracking-tight text-zinc-950">
+                          {plan.price}
+                        </span>
+                        <span className="text-sm font-medium text-zinc-500">/mês</span>
+                      </>
+                    )}
                   </div>
 
                   <ul className="mt-6 space-y-3 border-t border-zinc-200/80 pt-6">
@@ -779,21 +830,61 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                   </ul>
                 </div>
 
-                <div className="mt-auto pt-8">
-                  <CheckoutButton
-                    href={checkoutUrlFor(plan.id)}
-                    variant={plan.highlighted ? 'default' : 'outline'}
-                    className={cn(
-                      'h-11 w-full rounded-xl text-sm font-semibold',
-                      plan.highlighted
-                        ? 'bg-gradient-to-r from-purple-600 to-purple-700 shadow-md shadow-purple-600/20 hover:from-purple-700 hover:to-purple-800'
-                        : 'border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50'
-                    )}
-                    onMissingLink={onGoToManicurePanel}
-                  >
-                    {plan.cta}
-                    <ArrowRight className="ml-1 h-4 w-4" />
-                  </CheckoutButton>
+                <div className="mt-auto space-y-2 pt-8">
+                  {plan.id === 'personalizado' ? (
+                    <>
+                      <Button
+                        asChild
+                        className="h-11 w-full rounded-xl bg-gradient-to-r from-purple-600 to-purple-700 text-sm font-semibold shadow-md shadow-purple-600/20 hover:from-purple-700 hover:to-purple-800"
+                      >
+                        <a
+                          href={personalizadoWhatsAppUrl()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <Phone className="mr-1 h-4 w-4" />
+                          {plan.cta}
+                        </a>
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="h-11 w-full rounded-xl border-purple-300 bg-purple-50 text-sm font-semibold text-purple-800 hover:bg-purple-100"
+                        onClick={() => onStartTrial?.('premium')}
+                      >
+                        <Sparkles className="mr-1 h-4 w-4" />
+                        Testar o Premium grátis
+                      </Button>
+                      <p className="text-center text-[11px] text-zinc-500">
+                        Sem checkout automático: a proposta é montada no WhatsApp. O teste
+                        grátis do Premium serve como demonstração.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <Button
+                        variant={plan.highlighted ? 'default' : 'outline'}
+                        className={cn(
+                          'h-11 w-full rounded-xl text-sm font-semibold',
+                          plan.highlighted
+                            ? 'bg-gradient-to-r from-purple-600 to-purple-700 shadow-md shadow-purple-600/20 hover:from-purple-700 hover:to-purple-800'
+                            : 'border-purple-300 bg-purple-50 text-purple-800 hover:bg-purple-100'
+                        )}
+                        onClick={() => onStartTrial?.(plan.id)}
+                      >
+                        <Sparkles className="mr-1 h-4 w-4" />
+                        Testar 7 dias grátis
+                      </Button>
+                      <CheckoutButton
+                        href={checkoutUrlFor(plan.id)}
+                        variant="outline"
+                        className="h-11 w-full rounded-xl border-zinc-300 bg-white text-sm font-semibold text-zinc-800 hover:bg-zinc-50"
+                        onMissingLink={onGoToManicurePanel}
+                      >
+                        {plan.cta}
+                        <ArrowRight className="ml-1 h-4 w-4" />
+                      </CheckoutButton>
+                    </>
+                  )}
                 </div>
               </Card>
             ))}
@@ -881,18 +972,26 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               Pronto para deixar o seu estúdio no piloto automático?
             </h2>
             <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-purple-100">
-              Comece agora e organize agenda, clientes e financeiro em um só lugar. Seu estúdio
-              pronto para atender melhor.
+              Comece com 7 dias grátis, sem cartão, e organize agenda, clientes e financeiro em
+              um só lugar. Seu estúdio pronto para atender melhor.
             </p>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <CheckoutButton
-                href={proCheckoutUrl}
+              <Button
                 size="lg"
                 className="h-12 w-full rounded-xl bg-white px-6 text-base font-semibold text-purple-900 shadow-lg hover:bg-zinc-100 sm:w-auto"
+                onClick={() => onStartTrial?.('pro')}
+              >
+                Testar 7 dias grátis
+                <ArrowRight className="ml-1 h-4 w-4" />
+              </Button>
+              <CheckoutButton
+                href={proCheckoutUrl}
+                variant="outline"
+                size="lg"
+                className="h-12 w-full rounded-xl border-white/30 bg-white/5 px-6 text-base font-semibold text-white hover:bg-white/10 hover:text-white sm:w-auto"
                 onMissingLink={onGoToManicurePanel}
               >
                 Assinar Agora
-                <ArrowRight className="ml-1 h-4 w-4" />
               </CheckoutButton>
               <Button
                 variant="outline"

@@ -10,6 +10,7 @@ import {
   SALON_PHONE_KEYS,
   SALON_PLAN_KEYS,
   SALON_STATUS_KEYS,
+  SALON_TRIAL_ENDS_AT_KEYS,
   normalizeSalonPlan,
   normalizeSalonStatus,
   readDbString,
@@ -31,6 +32,8 @@ export interface AdminSalon {
   status: SalonStatus;
   ownerId?: string;
   createdAt?: string;
+  /** Fim do teste grátis de 7 dias, quando status é `trial`. */
+  trialEndsAt?: string;
 }
 
 /** Campos editáveis pelo superadmin no modal "Editar salão". */
@@ -55,20 +58,24 @@ export interface AdminSalonListResult {
   error: string | null;
 }
 
-export const PLAN_PRICES: Record<SalonPlan, number> = {
+/** Personalizado é sob consulta: preço null (fora do MRR automático). */
+export const PLAN_PRICES: Record<SalonPlan, number | null> = {
   basico: 49,
   pro: 89,
   premium: 149,
+  personalizado: null,
 };
 
 export const PLAN_LABELS: Record<SalonPlan, string> = {
   basico: 'Básico',
   pro: 'Pro',
   premium: 'Premium',
+  personalizado: 'Personalizado',
 };
 
 export const STATUS_LABELS: Record<SalonStatus, string> = {
   ativo: 'Ativo',
+  trial: 'Teste grátis',
   inadimplente: 'Inadimplente',
   inativo: 'Suspenso',
 };
@@ -98,6 +105,7 @@ function mapSalonRow(row: DbRow): AdminSalon {
     status: normalizeSalonStatus(readDbValue(row, SALON_STATUS_KEYS)),
     ownerId: readDbString(row, SALON_OWNER_KEYS),
     createdAt: readDbString(row, SALON_CREATED_AT_KEYS),
+    trialEndsAt: readDbString(row, SALON_TRIAL_ENDS_AT_KEYS),
   };
 }
 

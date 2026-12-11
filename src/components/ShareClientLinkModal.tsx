@@ -76,7 +76,7 @@ export const ShareClientLinkModal: React.FC<ShareClientLinkModalProps> = ({
       try {
         await navigator.share({
           title: `${studio} - Agendamento Online`,
-          text: `Agende seu horário de unhas online com a ${studio}:`,
+          text: `Agende seu horário online com a ${studio}:`,
           url: shareableUrl,
         });
       } catch (err) {

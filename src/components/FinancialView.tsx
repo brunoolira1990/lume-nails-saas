@@ -118,7 +118,7 @@ export const FinancialView: React.FC<FinancialViewProps> = ({
               Controle Financeiro do Studio
             </h1>
             <p className="text-xs text-stone-500">
-              Receitas de atendimentos, despesas com esmaltes e insumos descartáveis, e lucro líquido.
+              Receitas de atendimentos, despesas com produtos e insumos, e lucro líquido.
             </p>
           </div>
 
@@ -190,7 +190,7 @@ export const FinancialView: React.FC<FinancialViewProps> = ({
               {formatCurrency(totalEntradas)}
             </p>
             <p className="text-[11px] text-emerald-700 mt-1">
-              Atendimentos de unhas concluídos
+              Atendimentos concluídos
             </p>
           </div>
 
@@ -205,7 +205,7 @@ export const FinancialView: React.FC<FinancialViewProps> = ({
               {formatCurrency(totalSaidas)}
             </p>
             <p className="text-[11px] text-[#7C3AED] mt-1">
-              Géis, esmaltes, descartáveis e studio
+              Produtos, insumos, descartáveis e estúdio
             </p>
           </div>
 
@@ -403,7 +403,7 @@ export const FinancialView: React.FC<FinancialViewProps> = ({
                   required
                   placeholder={
                     type === 'saida'
-                      ? 'Ex: Compra de 5 esmaltes e algodão'
+                      ? 'Ex: Compra de produtos e descartáveis'
                       : 'Ex: Venda de óleo de cutícula'
                   }
                   value={description}
@@ -452,7 +452,7 @@ export const FinancialView: React.FC<FinancialViewProps> = ({
                   onChange={(e) => setCategory(e.target.value as any)}
                   className="w-full bg-stone-50 border border-stone-300 rounded-lg px-2.5 py-2 text-xs text-stone-800 capitalize focus:outline-hidden"
                 >
-                  <option value="materiais">Materiais & Insumos de Unha</option>
+                  <option value="materiais">Materiais & Insumos</option>
                   <option value="servico">Serviço / Atendimento</option>
                   <option value="produto">Venda de Produtos (Home care)</option>
                   <option value="aluguel_fixo">Aluguel / Custos Fixos</option>

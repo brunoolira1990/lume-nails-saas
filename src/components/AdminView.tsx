@@ -90,7 +90,9 @@ interface Feedback {
   message: string;
 }
 
-const PLAN_ORDER: SalonPlan[] = ['basico', 'pro', 'premium'];
+const PLAN_ORDER: SalonPlan[] = ['basico', 'pro', 'premium', 'personalizado'];
+/** Só estes têm Payment Link no Asaas; Personalizado é sob consulta. */
+const ASAAS_PLAN_ORDER: SalonPlan[] = ['basico', 'pro', 'premium'];
 
 const NAV_ITEMS: Array<{
   id: AdminSection;
@@ -120,6 +122,7 @@ const NAV_ITEMS: Array<{
 
 const STATUS_STYLES: Record<SalonStatus, string> = {
   ativo: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  trial: 'border-purple-200 bg-purple-50 text-purple-700',
   inadimplente: 'border-amber-200 bg-amber-50 text-amber-800',
   inativo: 'border-zinc-200 bg-zinc-100 text-zinc-600',
 };
@@ -128,6 +131,7 @@ const PLAN_STYLES: Record<SalonPlan, string> = {
   basico: 'border-zinc-200 bg-white text-zinc-700',
   pro: 'border-purple-200 bg-purple-50 text-purple-700',
   premium: 'border-purple-300 bg-purple-100 text-purple-800',
+  personalizado: 'border-amber-300 bg-amber-50 text-amber-800',
 };
 
 function initials(name: string): string {
@@ -260,13 +264,13 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
     const active = salons.filter((salon) => salon.status === 'ativo');
     const delinquent = salons.filter((salon) => salon.status === 'inadimplente');
     const suspended = salons.filter((salon) => salon.status === 'inativo');
-    const mrr = active.reduce((total, salon) => total + PLAN_PRICES[salon.plan], 0);
+    const mrr = active.reduce((total, salon) => total + (PLAN_PRICES[salon.plan] ?? 0), 0);
     const churnPercent =
       salons.length === 0 ? 0 : Math.round((suspended.length / salons.length) * 100);
 
     const byPlan = PLAN_ORDER.map((plan) => {
       const count = salons.filter((salon) => salon.plan === plan).length;
-      return { plan, count, revenue: count * PLAN_PRICES[plan] };
+      return { plan, count, revenue: count * (PLAN_PRICES[plan] ?? 0) };
     });
 
     return { active, delinquent, suspended, mrr, churnPercent, byPlan };
@@ -382,9 +386,12 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
     );
     setFeedback({
       kind: 'success',
-      message: `${salon.nome} agora está no plano ${PLAN_LABELS[plan]} (${formatBRL(
-        PLAN_PRICES[plan]
-      )}/mês).`,
+      message:
+        PLAN_PRICES[plan] === null
+          ? `${salon.nome} agora está no plano ${PLAN_LABELS[plan]} (sob consulta, acesso a tudo).`
+          : `${salon.nome} agora está no plano ${PLAN_LABELS[plan]} (${formatBRL(
+              PLAN_PRICES[plan] as number
+            )}/mês).`,
     });
   };
 
@@ -857,11 +864,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                             {PLAN_LABELS[row.plan]}
                           </Badge>
                           <span className="text-sm font-bold text-zinc-900">
-                            {formatBRL(row.revenue)}/mês
+                            {PLAN_PRICES[row.plan] === null
+                              ? 'Sob consulta'
+                              : `${formatBRL(row.revenue)}/mês`}
                           </span>
                         </div>
                         <p className="mt-1.5 text-xs text-zinc-500">
-                          {row.count} salão(ões) · {formatBRL(PLAN_PRICES[row.plan])}/mês cada
+                          {row.count} salão(ões) ·{' '}
+                          {PLAN_PRICES[row.plan] === null
+                            ? 'valor sob consulta'
+                            : `${formatBRL(PLAN_PRICES[row.plan] as number)}/mês cada`}
                         </p>
                       </li>
                     ))}
@@ -1004,6 +1016,14 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                                 >
                                   {STATUS_LABELS[salon.status]}
                                 </Badge>
+                                {salon.status === 'trial' && salon.trialEndsAt && (
+                                  <p className="mt-1 text-[11px] text-zinc-500">
+                                    até{' '}
+                                    {new Date(salon.trialEndsAt).toLocaleDateString('pt-BR', {
+                                      timeZone: 'America/Sao_Paulo',
+                                    })}
+                                  </p>
+                                )}
                               </td>
                               <td className="px-5 py-4">
                                 <div className="flex items-center justify-end gap-2">
@@ -1095,7 +1115,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                                                 {PLAN_LABELS[plan]}
                                               </span>
                                               <span className="text-xs text-zinc-500">
-                                                {formatBRL(PLAN_PRICES[plan])}
+                                                {PLAN_PRICES[plan] === null
+                                                  ? 'Sob consulta'
+                                                  : formatBRL(PLAN_PRICES[plan] as number)}
                                               </span>
                                             </DropdownMenuItem>
                                           ))}
@@ -1210,7 +1232,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
 
                 <form onSubmit={(event) => void handleSaveSettings(event)} className="px-5 py-5">
                   <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                    {PLAN_ORDER.map((plan) => {
+                    {ASAAS_PLAN_ORDER.map((plan) => {
                       const field =
                         plan === 'basico'
                           ? 'linkBasicoId'
@@ -1245,7 +1267,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                             className="h-10 rounded-xl border-zinc-300 bg-white font-mono text-sm text-zinc-900 placeholder:font-sans placeholder:text-zinc-500"
                           />
                           <p className="text-[11px] text-zinc-500">
-                            Plano de {formatBRL(PLAN_PRICES[plan])}/mês.
+                            Plano de {formatBRL(PLAN_PRICES[plan] as number)}/mês.
                           </p>
                           {checkoutUrl ? (
                             <a

@@ -6,6 +6,8 @@ interface ManicureLoginModalProps {
   onClose: () => void;
   onSuccessLogin: () => void;
   onSignIn: (email: string, password: string) => Promise<{ error: any }>;
+  /** Abre o cadastro do teste grátis de 7 dias. */
+  onStartTrial?: () => void;
 }
 
 export const ManicureLoginModal: React.FC<ManicureLoginModalProps> = ({
@@ -13,6 +15,7 @@ export const ManicureLoginModal: React.FC<ManicureLoginModalProps> = ({
   onClose,
   onSuccessLogin,
   onSignIn,
+  onStartTrial,
 }) => {
   const [emailOrUser, setEmailOrUser] = useState('contato@lumenails.com');
   const [password, setPassword] = useState('');
@@ -76,10 +79,10 @@ export const ManicureLoginModal: React.FC<ManicureLoginModalProps> = ({
           </span>
 
           <h2 className="text-2xl font-bold font-['Playfair_Display',serif] text-stone-900 mt-2">
-            Painel da Manicure
+            Painel do Estúdio
           </h2>
           <p className="text-xs text-stone-500 mt-1">
-            Digite seu e-mail profissional e senha para acessar a agenda, clientes e fluxo de caixa.
+            Digite seu e-mail e senha para acessar a agenda, clientes e financeiro do seu estúdio.
           </p>
         </div>
 
@@ -94,7 +97,7 @@ export const ManicureLoginModal: React.FC<ManicureLoginModalProps> = ({
 
           <div>
             <label className="block text-xs font-semibold text-stone-700 mb-1">
-              E-mail Profissional
+              E-mail
             </label>
             <input
               type="email"
@@ -151,10 +154,26 @@ export const ManicureLoginModal: React.FC<ManicureLoginModalProps> = ({
               className="w-full py-3 rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#7C3AED] hover:from-[#7C3AED] hover:to-[#6D28D9] text-white font-bold text-sm shadow-md shadow-[#8b5cf6]/30 hover:shadow-lg transition-all active:scale-98 cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
             >
               <ShieldCheck className="w-4 h-4" />
-              <span>{loading ? 'Verificando...' : 'Entrar no Painel da Manicure'}</span>
+              <span>{loading ? 'Verificando...' : 'Entrar no Painel do Estúdio'}</span>
             </button>
           </div>
         </form>
+
+        {onStartTrial && (
+          <p className="pt-4 text-center text-xs text-stone-500">
+            Ainda não tem conta?{' '}
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onStartTrial();
+              }}
+              className="font-bold text-[#7C3AED] underline-offset-4 hover:underline cursor-pointer"
+            >
+              Testar 7 dias grátis, sem cartão
+            </button>
+          </p>
+        )}
       </div>
     </div>
   );
