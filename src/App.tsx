@@ -38,6 +38,9 @@ import type { SalonPlan } from './types';
 import { ShareClientLinkModal } from './components/ShareClientLinkModal';
 import { GoogleBusinessAdminView } from './components/GoogleBusinessAdminView';
 import { AdminView } from './components/AdminView';
+import { ReferralView } from './components/ReferralView';
+import { showsNailFeatures } from './lib/portalArea';
+import { REFERRAL_STORAGE_KEY, normalizeReferralCode } from './lib/referral';
 import { AdminLoginView } from './components/AdminLoginView';
 import { SetPasswordView } from './components/SetPasswordView';
 import {
@@ -68,6 +71,7 @@ import {
   acceptReminderQrRisk,
   fetchReminderQrAcceptance,
   enqueueReminders,
+  registerReferral,
 } from './lib/supabase';
 import type { AdminSalon } from './lib/admin';
 import { ensureUuid, isUuid, newId } from './lib/ids';
@@ -317,6 +321,11 @@ function AppContent() {
     const portal = urlParams.get('p') || urlParams.get('portal');
     const isAdminPath = window.location.pathname.replace(/\/+$/, '') === '/admin';
     const salao = (urlParams.get('salao') || urlParams.get('salon') || '').trim();
+    // Link de indicação (/?ref=LUME-XXXXXXXX): guarda até criar a conta.
+    const refCode = normalizeReferralCode(urlParams.get('ref'));
+    if (refCode) {
+      try { localStorage.setItem(REFERRAL_STORAGE_KEY, refCode); } catch { /* sem storage */ }
+    }
     const pathSlug = readClientSlugFromPath(window.location.pathname);
     const slug = (pathSlug || urlParams.get('slug') || '').trim();
     setPublicSalonId(salao);
@@ -420,6 +429,17 @@ function AppContent() {
 
   const handleTrialSuccess = (segment?: StudioSegment) => {
     setIsTrialModalOpen(false);
+    // Veio por link de indicação? Registra quem indicou (idempotente no banco).
+    try {
+      const refCode = normalizeReferralCode(localStorage.getItem(REFERRAL_STORAGE_KEY));
+      if (refCode) {
+        void registerReferral(refCode).then((result) => {
+          if (result.registered || result.error) {
+            try { localStorage.removeItem(REFERRAL_STORAGE_KEY); } catch { /* idem */ }
+          }
+        });
+      }
+    } catch { /* indicação nunca trava o cadastro */ }
     setAdminIntentAfterLogin(false);
     // Catálogo inicial gravado no banco (o portal da cliente lê de lá):
     // fora das unhas, exemplos do segmento; nas unhas, o catálogo padrão.
@@ -1202,6 +1222,7 @@ function AppContent() {
                     address: salon.address,
                     workingHours: salon.workingHours ?? null,
                     plan: salon.plan,
+                    segment: salon.segment,
                   }
                 : null
           }
@@ -1401,6 +1422,7 @@ function AppContent() {
             }}
             planLabel={`Plano ${PLAN_LABELS[currentPlan]}${isTrialAccount ? ' (teste grátis)' : ''}`}
             remindersDueCount={remindersDueCount}
+            hidePolishStudio={Boolean(salon?.segment) && !showsNailFeatures(salon?.segment)}
           />
 
           {impersonatedSalon && (
@@ -1564,10 +1586,20 @@ function AppContent() {
               />
             )}
 
-            {currentTab === 'estudio' && !canUse('esmalteca') && (
+            {currentTab === 'indicacao' && (
+              <ReferralView readOnly={Boolean(impersonatedSalon)} />
+            )}
+
+            {currentTab === 'estudio' && salon?.segment && !showsNailFeatures(salon.segment) && (
+              <div className="bg-white rounded-3xl p-8 border border-stone-200 text-center text-sm text-stone-600">
+                A esmalteca e o simulador são diferenciais para quem trabalha com unhas.
+                No seu estúdio, os serviços da sua área ficam na aba Serviços &amp; Preços.
+              </div>
+            )}
+            {currentTab === 'estudio' && (!salon?.segment || showsNailFeatures(salon.segment)) && !canUse('esmalteca') && (
               <PlanLockedView feature="esmalteca" {...lockedViewProps} />
             )}
-            {currentTab === 'estudio' && canUse('esmalteca') && (
+            {currentTab === 'estudio' && (!salon?.segment || showsNailFeatures(salon.segment)) && canUse('esmalteca') && (
               <PolishStudioView
                 polishes={polishes}
                 onAddPolish={handleAddPolish}

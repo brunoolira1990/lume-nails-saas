@@ -9,6 +9,9 @@ import {
   fetchPublicSalonWorkingHours,
   fetchPublicSalonPlan,
   publicBookAppointment,
+  fetchMyAppointments,
+  cancelMyAppointment,
+  type MyAppointment,
   type PublicBusySlot,
 } from '../lib/supabase';
 import { isSlotBooked as isSlotBookedByOverlap } from '../lib/booking';
@@ -25,6 +28,13 @@ import { PlanLockedView } from './PlanLockedView';
 import { hasFeature } from '../lib/plans';
 import { newId } from '../lib/ids';
 import { isPublicPortalBooking } from '../lib/portalBooking';
+import { portalAreaForSegment } from '../lib/portalArea';
+import {
+  CANCEL_RULE_TEXT,
+  canCancelOnline,
+  futureAppointmentsForPhone,
+  isValidClientPhone,
+} from '../lib/myAppointments';
 import {
   Calendar,
   Clock,
@@ -46,7 +56,7 @@ interface ClientPortalViewProps {
   appointments: Appointment[];
   clients: Client[];
   /** Salão da sessão logada (nome/logo/contato exibidos no portal). */
-  salon?: Pick<Salon, 'id' | 'name' | 'logoUrl' | 'phone' | 'address' | 'workingHours' | 'plan'> | null;
+  salon?: Pick<Salon, 'id' | 'name' | 'logoUrl' | 'phone' | 'address' | 'workingHours' | 'plan' | 'segment'> | null;
   /** Salão identificado no link público (?slug=...), para visitantes sem login. */
   salonSlug?: string;
   /** Compatibilidade com links antigos (?salao=<id>). */
@@ -81,9 +91,16 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
     logoUrl?: string;
     phone?: string;
     address?: string;
+    segment?: string;
   } | null>(
     salon
-      ? { name: salon.name, logoUrl: salon.logoUrl, phone: salon.phone, address: salon.address }
+      ? {
+          name: salon.name,
+          logoUrl: salon.logoUrl,
+          phone: salon.phone,
+          address: salon.address,
+          segment: salon.segment,
+        }
       : null
   );
 
@@ -99,6 +116,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
         logoUrl: salon.logoUrl,
         phone: salon.phone,
         address: salon.address,
+        segment: salon.segment,
       });
       return;
     }
@@ -116,6 +134,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
               logoUrl: salon.logoUrl,
               phone: salon.phone,
               address: salon.address,
+              segment: salon.segment,
             }
           : null
       );
@@ -131,6 +150,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
           logoUrl: result.logoUrl,
           phone: result.phone,
           address: result.address,
+          segment: result.segment,
         });
       } else if (salon) {
         setBranding({
@@ -145,12 +165,15 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
     return () => {
       active = false;
     };
-  }, [salon?.name, salon?.logoUrl, salon?.phone, salon?.address, salonId, salonSlug]);
+  }, [salon?.name, salon?.logoUrl, salon?.phone, salon?.address, salon?.segment, salonId, salonSlug]);
 
   const studioName = branding?.name?.trim() || 'Lume Nails';
   const studioLogoUrl = branding?.logoUrl;
   const studioAddress = branding?.address?.trim() || '';
   const studioPhone = branding?.phone?.trim() || '';
+  // Área do estúdio: adapta textos e esconde o que é só de unhas
+  // (formato de unha, dicas de alongamento) de quem atende outra área.
+  const area = portalAreaForSegment(branding?.segment ?? salon?.segment);
 
   // Título da aba e descrição com a marca do salão (não o nome técnico do app).
   useEffect(() => {
@@ -253,8 +276,11 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
 
   // Search by Phone State for "Meus Horários"
   const [searchPhone, setSearchPhone] = useState('');
-  const [foundAppointments, setFoundAppointments] = useState<Appointment[] | null>(null);
-  const [searchedClient, setSearchedClient] = useState<Client | null>(null);
+  const [foundAppointments, setFoundAppointments] = useState<MyAppointment[] | null>(null);
+  const [myError, setMyError] = useState('');
+  const [myMessage, setMyMessage] = useState('');
+  const [searchingMine, setSearchingMine] = useState(false);
+  const [cancelingId, setCancelingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (mainServices.length === 0) return;
@@ -474,20 +500,71 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
     setBookingSuccess(newAppointment);
   };
 
-  const handleSearchPhone = (e: React.FormEvent) => {
+  const handleSearchPhone = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanQuery = searchPhone.replace(/\D/g, '');
-    if (!cleanQuery) return;
-
-    const matchedAppointments = appointments.filter((a) =>
-      a.clientPhone.replace(/\D/g, '').includes(cleanQuery)
+    setMyError('');
+    setMyMessage('');
+    if (!isValidClientPhone(searchPhone)) {
+      setFoundAppointments(null);
+      setMyError('Digite seu WhatsApp completo, com DDD — o mesmo usado no agendamento.');
+      return;
+    }
+    if (isPublicBooking && salonSlug) {
+      // Link público: o banco confere o telefone exato e devolve só os
+      // horários futuros desta cliente neste estúdio.
+      setSearchingMine(true);
+      try {
+        const result = await fetchMyAppointments(salonSlug, searchPhone);
+        if (result.error || !result.appointments) {
+          setFoundAppointments(null);
+          setMyError(
+            'Não foi possível consultar seus horários agora. Tente de novo ou fale com o estúdio pelo WhatsApp.'
+          );
+          return;
+        }
+        setFoundAppointments(result.appointments);
+      } finally {
+        setSearchingMine(false);
+      }
+      return;
+    }
+    // Prévia interna (sem slug): mesma regra sobre a agenda da sessão.
+    setFoundAppointments(
+      futureAppointmentsForPhone(appointments, searchPhone).map((apt) => ({
+        id: apt.id,
+        serviceNames: apt.serviceNames,
+        date: apt.date,
+        time: apt.time,
+        durationMinutes: apt.durationMinutes,
+        totalPrice: apt.totalPrice,
+        status: apt.status,
+        canCancel: canCancelOnline(apt),
+      }))
     );
-    const matchedClient = clients.find((c) =>
-      c.phone.replace(/\D/g, '').includes(cleanQuery)
-    );
+  };
 
-    setFoundAppointments(matchedAppointments);
-    setSearchedClient(matchedClient || null);
+  const handleCancelMine = async (apt: MyAppointment) => {
+    if (!window.confirm(
+      `Cancelar seu horário de ${formatDateBR(apt.date)} às ${apt.time}? O horário volta a ficar livre para outra cliente.`
+    )) return;
+    setMyError('');
+    setMyMessage('');
+    if (isPublicBooking && salonSlug) {
+      setCancelingId(apt.id);
+      try {
+        const result = await cancelMyAppointment(salonSlug, searchPhone, apt.id);
+        if (result.error) {
+          setMyError(result.error);
+          return;
+        }
+      } finally {
+        setCancelingId(null);
+      }
+    }
+    setFoundAppointments((prev) => (prev ?? []).filter((item) => item.id !== apt.id));
+    setMyMessage('Horário cancelado. Quando quiser, agende um novo horário por aqui.');
+    // A grade do dia volta a mostrar o horário liberado.
+    setPublicReloadNonce((n) => n + 1);
   };
 
   return (
@@ -541,10 +618,10 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
           <div>
             <div className="inline-flex items-center gap-1 text-[11px] font-bold text-[#7C3AED] uppercase tracking-wider bg-white px-2.5 py-0.5 rounded-full border border-[#E3DFFD]/60 mb-1">
               <Sparkles className="w-3 h-3 text-[#8B5CF6]" />
-              <span>{studioName} • Espaço da Cliente</span>
+              <span>{studioName} • {area.label} • Espaço da Cliente</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-normal font-['Playfair_Display',serif] text-stone-900">
-              Agende seu momento de cuidado
+              {area.heroTitle}
             </h1>
             {(studioAddress || studioPhone) && (
               <p className="text-xs sm:text-sm text-stone-600 mt-1">
@@ -951,9 +1028,10 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                    {area.isNails && (
                     <div>
                       <label className="block text-xs font-semibold text-stone-700 mb-1">
-                        Formato de unha (só se for atendimento de unhas):
+                        Formato de unha:
                       </label>
                       <select
                         value={preferredShape}
@@ -969,6 +1047,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                         <option value="redonda">Redonda natural</option>
                       </select>
                     </div>
+                    )}
 
                     <div>
                       <label className="block text-xs font-semibold text-stone-700 mb-1">
@@ -1038,11 +1117,13 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
           <div className="space-y-6">
             <div className="bg-white rounded-3xl p-6 sm:p-8 border border-stone-200 shadow-xs">
               <h2 className="text-xl font-bold font-['Playfair_Display',serif] text-stone-900 mb-2">
-                Consultar Meus Agendamentos
+                Meus Horários
               </h2>
-              <p className="text-xs text-stone-600 mb-4">
-                Digite seu número de WhatsApp para ver os horários marcados ou histórico.
+              <p className="text-xs text-stone-600 mb-1">
+                Digite o WhatsApp completo (com DDD) usado no agendamento para ver seus
+                próximos horários neste estúdio.
               </p>
+              <p className="text-xs font-semibold text-[#7C3AED] mb-4">{CANCEL_RULE_TEXT}</p>
 
               <form onSubmit={handleSearchPhone} className="flex gap-2 max-w-md">
                 <input
@@ -1055,19 +1136,32 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                 />
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#8B5CF6] text-white font-semibold text-xs flex items-center gap-1.5 hover:bg-[#7C3AED] transition-colors cursor-pointer"
+                  disabled={searchingMine}
+                  className="px-5 py-2.5 rounded-xl bg-[#8B5CF6] text-white font-semibold text-xs flex items-center gap-1.5 hover:bg-[#7C3AED] transition-colors cursor-pointer disabled:opacity-50"
                 >
                   <Search className="w-3.5 h-3.5" />
-                  <span>Buscar</span>
+                  <span>{searchingMine ? 'Buscando...' : 'Buscar'}</span>
                 </button>
               </form>
+              {myError && (
+                <p role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900">
+                  {myError}
+                </p>
+              )}
+              {myMessage && (
+                <p className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-900">
+                  {myMessage}
+                </p>
+              )}
             </div>
 
             {foundAppointments !== null && (
               <div className="space-y-4">
                 {foundAppointments.length === 0 ? (
                   <div className="bg-white rounded-3xl p-8 text-center border border-stone-200 text-stone-500 text-sm">
-                    Nenhum agendamento encontrado para este número. Deseja agendar um horário novo?
+                    Nenhum horário futuro encontrado para este WhatsApp neste estúdio.
+                    Confira se digitou o número completo, com DDD, ou agende um horário novo
+                    na aba Agendar Online.
                   </div>
                 ) : (
                   foundAppointments.map((apt) => (
@@ -1077,43 +1171,53 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                     >
                       <div>
                         <div className="flex items-center gap-2 mb-1">
-                          <span
-                            className={`text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded-full ${
-                              apt.status === 'confirmado'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : apt.status === 'concluido'
-                                ? 'bg-stone-100 text-stone-700'
-                                : 'bg-amber-50 text-amber-700 border border-amber-200'
-                            }`}
-                          >
-                            {apt.status}
+                          <span className="text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                            {apt.status === 'confirmado' ? 'Confirmado' : 'Agendado'}
                           </span>
                           <span className="text-xs font-bold text-[#8B5CF6]">
                             {formatDateBR(apt.date)} às {apt.time}
                           </span>
                         </div>
-                        <h3 className="font-bold text-stone-900 text-sm">{apt.serviceNames.join(', ')}</h3>
+                        <h3 className="font-bold text-stone-900 text-sm">
+                          {apt.serviceNames.join(', ') || 'Atendimento'}
+                        </h3>
                         <p className="text-xs text-stone-500 mt-0.5">
-                          Valor: {formatCurrency(apt.totalPrice)}
+                          Valor: {formatCurrency(apt.totalPrice)} • {apt.durationMinutes} min
                           {studioAddress ? ` • ${studioAddress}` : ''}
                         </p>
+                        {!apt.canCancel && (
+                          <p className="text-[11px] font-medium text-amber-700 mt-1">
+                            Faltam menos de 2 horas: para desmarcar, fale com o estúdio pelo
+                            WhatsApp.
+                          </p>
+                        )}
                       </div>
 
-                      {studioPhone && (
-                        <a
-                          href={studioWhatsAppUrl(
-                            `Olá, ${studioName}, sobre o meu agendamento do dia ${formatDateBR(
-                              apt.date
-                            )} às ${apt.time}...`
-                          )}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-                        >
-                          <Phone className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Falar no WhatsApp</span>
-                        </a>
-                      )}
+                      <div className="flex flex-col gap-2 shrink-0">
+                        {apt.canCancel && (
+                          <button
+                            type="button"
+                            disabled={cancelingId === apt.id}
+                            onClick={() => void handleCancelMine(apt)}
+                            className="px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            {cancelingId === apt.id ? 'Cancelando...' : 'Cancelar horário'}
+                          </button>
+                        )}
+                        {studioPhone && (
+                          <a
+                            href={studioWhatsAppUrl(
+                              `Olá, ${studioName}, sobre o meu agendamento do dia ${formatDateBR(apt.date)} às ${apt.time}...`
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                          >
+                            <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>Falar no WhatsApp</span>
+                          </a>
+                        )}
+                      </div>
                     </div>
                   ))
                 )}
@@ -1134,7 +1238,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                   Cartão Fidelidade {studioName}
                 </h2>
                 <p className="text-xs text-stone-500">
-                  A cada procedimento concluído, você ganha 1 carimbo. No 10º atendimento, ganhe R$ 30 de desconto ou Nail Art completa de cortesia!
+                  A cada atendimento concluído, você ganha 1 carimbo. No 10º atendimento, ganhe {area.loyaltyPrize}!
                 </p>
               </div>
               <div className="w-12 h-12 rounded-2xl bg-[#F5F3FF] text-[#8B5CF6] flex items-center justify-center shrink-0">
@@ -1186,48 +1290,19 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
           <div className="space-y-4">
             <div className="bg-white rounded-3xl p-6 sm:p-8 border border-stone-200 shadow-xs">
               <h2 className="text-2xl font-bold font-['Playfair_Display',serif] text-stone-900 mb-1">
-                Guia de Cuidados
+                {area.careTitle}
               </h2>
-              <p className="text-xs text-stone-500 mb-6">
-                Dicas essenciais para prolongar a vida útil do seu alongamento e manter o brilho intacto.
-              </p>
+              <p className="text-xs text-stone-500 mb-6">{area.careIntro}</p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs text-stone-700">
-                <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-stone-200/60 space-y-1.5">
-                  <strong className="block text-stone-900 font-bold text-sm">
-                    1. Unha não é ferramenta
-                  </strong>
-                  <p>
-                    Evite abrir latinhas de refrigerante, caixas ou raspar etiquetas com a ponta das unhas. Use sempre a polpa dos dedos.
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-stone-200/60 space-y-1.5">
-                  <strong className="block text-stone-900 font-bold text-sm">
-                    2. Use luvas para limpeza
-                  </strong>
-                  <p>
-                    Produtos químicos agressivos como água sanitária, desengordurantes e solventes enfraquecem o gel e tiram o brilho.
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-stone-200/60 space-y-1.5">
-                  <strong className="block text-stone-900 font-bold text-sm">
-                    3. Hidratação diária
-                  </strong>
-                  <p>
-                    Aplique óleo hidratante nas cutículas todas as noites. Isso previne o ressecamento da pele e mantém o contorno impecável.
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-stone-200/60 space-y-1.5">
-                  <strong className="block text-stone-900 font-bold text-sm">
-                    4. Não arranque com os dentes!
-                  </strong>
-                  <p>
-                    Arrancar o gel na força remove camadas da sua unha natural. Em caso de quebra ou descolamento, venha fazer uma manutenção segura.
-                  </p>
-                </div>
+                {area.careTips.map((tip, index) => (
+                  <div key={tip.title} className="p-4 rounded-2xl bg-[#FAF7F2] border border-stone-200/60 space-y-1.5">
+                    <strong className="block text-stone-900 font-bold text-sm">
+                      {index + 1}. {tip.title}
+                    </strong>
+                    <p>{tip.text}</p>
+                  </div>
+                ))}
               </div>
             </div>
 

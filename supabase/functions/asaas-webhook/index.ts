@@ -3,8 +3,11 @@
 // Responsabilidades:
 //   1. Autenticar a chamada pelo header `asaas-access-token` (painel de
 //      Configurações do SaaS ou secret ASAAS_WEBHOOK_TOKEN).
-//   2. Aceitar PAYMENT_RECEIVED (pagamento confirmado) e PAYMENT_OVERDUE
-//      (pagamento atrasado → suspensão do salão).
+//   2. Aceitar PAYMENT_RECEIVED e PAYMENT_CONFIRMED (cartão confirmado;
+//      o RECEIVED pode vir depois — provisionar nos dois é idempotente e
+//      desbloqueia o pós-teste sem esperar a liquidação), PAYMENT_OVERDUE
+//      (atrasado → suspensão) e PAYMENT_REFUNDED/PAYMENT_CHARGEBACK_REQUESTED
+//      (estorno → suspensão).
 //   3. Buscar os dados do comprador na API do Asaas (o webhook traz apenas o
 //      ID do cliente, sem e-mail).
 //   4. Criar (ou reaproveitar) o usuário no Supabase Auth.
@@ -30,6 +33,19 @@ import {
 } from 'npm:@supabase/supabase-js@2';
 
 const RECEIVED_EVENT = 'PAYMENT_RECEIVED';
+const CONFIRMED_EVENT = 'PAYMENT_CONFIRMED';
+const SUSPEND_EVENTS = new Set([
+  'PAYMENT_OVERDUE',
+  'PAYMENT_REFUNDED',
+  'PAYMENT_CHARGEBACK_REQUESTED',
+]);
+// Preços dos planos (iguais a landing/plans.ts/payment-links): usados só
+// para inferir o plano de cobrança manual sem link mapeado.
+const PLAN_BY_VALUE: Record<number, 'basico' | 'pro' | 'premium'> = {
+  49: 'basico',
+  89: 'pro',
+  149: 'premium',
+};
 const OVERDUE_EVENT = 'PAYMENT_OVERDUE';
 const USERS_PAGE_SIZE = 1000;
 const MAX_PAGES = 10;
@@ -201,6 +217,14 @@ async function upsertProfile(
   userId: string,
   salonId: string
 ): Promise<void> {
+  // Nunca rebaixar o superadmin se ele pagar com o próprio e-mail.
+  const { data: existing } = await admin
+    .from('profiles')
+    .select('role')
+    .eq('id', userId)
+    .maybeSingle();
+  if (existing?.role === 'superadmin') return;
+
   const { error } = await admin
     .from('profiles')
     .upsert({ id: userId, salon_id: salonId, role: 'owner' }, { onConflict: 'id' });
@@ -301,7 +325,14 @@ function resolvePlan(payment: AsaasPayment, settings: SaasLinkSettings | null): 
   const match = reference.match(/lume-plano-(basico|pro|premium)/);
   if (match) return match[1] as 'basico' | 'pro' | 'premium';
 
-  // Link não mapeado (cobrança manual): mesmo plano padrão do provisionamento.
+  // Cobrança manual sem link: infere pelo valor exato do plano. Valor
+  // diferente (ex.: desconto do mês grátis de indicação) mantém o Pro
+  // padrão, mas fica registrado para conferência manual.
+  const byValue = typeof payment.value === 'number' ? PLAN_BY_VALUE[payment.value] : undefined;
+  if (byValue) return byValue;
+  console.warn(
+    `Asaas: pagamento sem link mapeado e valor ${payment.value ?? '?'} fora dos planos; usando Pro. Conferir manualmente.`
+  );
   return 'pro';
 }
 
@@ -517,11 +548,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   const event = typeof payload.event === 'string' ? payload.event.toUpperCase() : '';
 
-  if (event === OVERDUE_EVENT) {
+  if (SUSPEND_EVENTS.has(event)) {
     return handleOverdue(admin, payload.payment ?? {});
   }
 
-  if (event !== RECEIVED_EVENT) {
+  if (event !== RECEIVED_EVENT && event !== CONFIRMED_EVENT) {
     // Demais eventos recebem 200 para o Asaas não reenviar.
     return json({ received: true, ignored: true, event }, 200);
   }

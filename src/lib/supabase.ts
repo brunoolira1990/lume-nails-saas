@@ -257,6 +257,8 @@ export interface PublicSalonBranding {
   logoUrl?: string;
   phone?: string;
   address?: string;
+  /** Área do estúdio (unhas, sobrancelha, ...): adapta os textos do portal. */
+  segment?: string;
 }
 
 function mapPublicSalonBranding(
@@ -274,6 +276,7 @@ function mapPublicSalonBranding(
   const phone =
     readDbString(row, ['phone', 'telefone', 'whatsapp', 'celular']) ?? '';
   const address = readDbString(row, ['address', 'endereco']) ?? '';
+  const segment = readDbString(row, ['segment', 'segmento']) ?? '';
 
   return {
     id: readDbString(row, ['salon_id', 'id']) ?? fallbackId,
@@ -281,6 +284,7 @@ function mapPublicSalonBranding(
     logoUrl: logoUrl || undefined,
     phone: phone || undefined,
     address: address || undefined,
+    segment: segment || undefined,
   };
 }
 
@@ -532,6 +536,140 @@ export async function fetchPublicSalonPlan(
     console.warn('Aviso: falha ao carregar o plano público.', error);
     return null;
   }
+}
+
+
+// ---------------------------------------------------------------------------
+// Meus Horários + cancelamento online (telefone exato, mínimo 2h)
+// ---------------------------------------------------------------------------
+export interface MyAppointment {
+  id: string;
+  serviceNames: string[];
+  date: string;
+  time: string;
+  durationMinutes: number;
+  totalPrice: number;
+  status: string;
+  canCancel: boolean;
+}
+
+export async function fetchMyAppointments(
+  salonSlug: string,
+  phone: string
+): Promise<{ appointments: MyAppointment[] | null; error: string | null }> {
+  if (!supabase) return { appointments: null, error: 'Supabase não configurado.' };
+  const { data, error } = await supabase.rpc('public_my_appointments', {
+    p_slug: salonSlug.trim(),
+    p_phone: phone.trim(),
+  });
+  if (error) return { appointments: null, error: error.message };
+  const rows = Array.isArray(data) ? (data as DbRow[]) : [];
+  return {
+    appointments: rows.map((row) => ({
+      id: readDbString(row, ['appointment_id', 'id']) ?? '',
+      serviceNames: Array.isArray(row.service_names)
+        ? (row.service_names as unknown[]).map(String)
+        : [],
+      date: readDbString(row, ['date']) ?? '',
+      time: readDbString(row, ['time']) ?? '',
+      durationMinutes: Number(readDbValue(row, ['duration_minutes']) ?? 60),
+      totalPrice: Number(readDbValue(row, ['total_price']) ?? 0),
+      status: readDbString(row, ['status']) ?? 'agendado',
+      canCancel: Boolean(readDbValue(row, ['can_cancel'])),
+    })),
+    error: null,
+  };
+}
+
+export async function cancelMyAppointment(
+  salonSlug: string,
+  phone: string,
+  appointmentId: string
+): Promise<{ error: string | null }> {
+  if (!supabase) return { error: 'Supabase não configurado.' };
+  const { error } = await supabase.rpc('public_cancel_appointment', {
+    p_slug: salonSlug.trim(),
+    p_phone: phone.trim(),
+    p_appointment_id: appointmentId,
+  });
+  return { error: error?.message ?? null };
+}
+
+// ---------------------------------------------------------------------------
+// Indicação entre estúdios (ver lib/referral.ts)
+// ---------------------------------------------------------------------------
+export interface ReferralRow {
+  id: string;
+  indicadaNome: string;
+  indicanteNome?: string;
+  codigo?: string;
+  status: string;
+  createdAt?: string;
+  convertidaEm?: string;
+  recompensaAplicadaEm?: string;
+  observacoes?: string;
+}
+
+function mapReferralRow(row: DbRow): ReferralRow {
+  return {
+    id: readDbString(row, ['id']) ?? '',
+    indicadaNome: readDbString(row, ['indicada_nome']) ?? 'Estúdio indicado',
+    indicanteNome: readDbString(row, ['indicante_nome']),
+    codigo: readDbString(row, ['codigo']),
+    status: readDbString(row, ['status']) ?? 'pendente',
+    createdAt: readDbString(row, ['created_at']),
+    convertidaEm: readDbString(row, ['convertida_em']),
+    recompensaAplicadaEm: readDbString(row, ['recompensa_aplicada_em']),
+    observacoes: readDbString(row, ['observacoes']),
+  };
+}
+
+export async function fetchMyReferralCode(): Promise<{ code: string | null; error: string | null }> {
+  if (!supabase) return { code: null, error: 'Supabase não configurado.' };
+  const { data, error } = await supabase.rpc('my_referral_code');
+  if (error) return { code: null, error: error.message };
+  return { code: typeof data === 'string' ? data : null, error: null };
+}
+
+export async function fetchMyReferrals(): Promise<{ referrals: ReferralRow[]; error: string | null }> {
+  if (!supabase) return { referrals: [], error: 'Supabase não configurado.' };
+  const { data, error } = await supabase.rpc('my_referrals');
+  if (error) return { referrals: [], error: error.message };
+  return {
+    referrals: (Array.isArray(data) ? (data as DbRow[]) : []).map(mapReferralRow),
+    error: null,
+  };
+}
+
+export async function registerReferral(code: string): Promise<{ registered: boolean; error: string | null }> {
+  if (!supabase) return { registered: false, error: 'Supabase não configurado.' };
+  const { data, error } = await supabase.rpc('register_referral', { p_codigo: code });
+  if (error) return { registered: false, error: error.message };
+  return { registered: data === true, error: null };
+}
+
+export async function fetchAdminReferrals(): Promise<{ referrals: ReferralRow[]; error: string | null }> {
+  if (!supabase) return { referrals: [], error: 'Supabase não configurado.' };
+  const { data, error } = await supabase.rpc('admin_list_referrals');
+  if (error) return { referrals: [], error: error.message };
+  return {
+    referrals: (Array.isArray(data) ? (data as DbRow[]) : []).map(mapReferralRow),
+    error: null,
+  };
+}
+
+export async function adminUpdateReferral(
+  id: string,
+  status: string,
+  observacoes?: string
+): Promise<{ error: string | null }> {
+  if (!supabase) return { error: 'Supabase não configurado.' };
+  const { error } = await supabase.rpc('admin_update_referral', {
+    p_id: id,
+    p_status: status,
+    p_observacoes: observacoes ?? null,
+  });
+  return { error: error?.message ?? null };
 }
 
 /**

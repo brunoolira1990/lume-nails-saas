@@ -17,10 +17,11 @@ import {
   Clock,
   Lock,
   Bell,
+  Gift,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 
-export type TabType = 'agenda' | 'clientes' | 'servicos' | 'horarios' | 'lembretes' | 'financeiro' | 'estudio' | 'google';
+export type TabType = 'agenda' | 'clientes' | 'servicos' | 'horarios' | 'lembretes' | 'financeiro' | 'estudio' | 'google' | 'indicacao';
 
 interface NavbarProps {
   currentTab: TabType;
@@ -42,6 +43,8 @@ interface NavbarProps {
   planLabel?: string;
   /** Quantas clientes esperando lembrete (selo na aba Lembretes). */
   remindersDueCount?: number;
+  /** Estúdio fora das unhas: esmalteca/simulador não aparecem no painel. */
+  hidePolishStudio?: boolean;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -59,6 +62,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   lockedTabs,
   planLabel,
   remindersDueCount,
+  hidePolishStudio = false,
 }) => {
   const studioName = salonName?.trim() || 'Lume Nails';
 
@@ -79,8 +83,11 @@ export const Navbar: React.FC<NavbarProps> = ({
       badge: remindersDueCount && remindersDueCount > 0 ? remindersDueCount : undefined,
     },
     { id: 'financeiro' as TabType, label: 'Financeiro', icon: DollarSign },
-    { id: 'estudio' as TabType, label: 'Esmalteca', icon: Palette },
+    ...(hidePolishStudio
+      ? []
+      : [{ id: 'estudio' as TabType, label: 'Esmalteca', icon: Palette }]),
     { id: 'google' as TabType, label: 'Google Meu Negócio', icon: Store },
+    { id: 'indicacao' as TabType, label: 'Indicação', icon: Gift },
   ];
 
   return (

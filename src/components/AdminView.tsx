@@ -9,6 +9,7 @@ import {
   CreditCard,
   Eye,
   EyeOff,
+  Gift,
   LayoutDashboard,
   Loader2,
   MoreHorizontal,
@@ -75,13 +76,19 @@ import {
   saveSaasSettings,
   type SaasSettings,
 } from '../lib/saasSettings';
+import {
+  adminUpdateReferral,
+  fetchAdminReferrals,
+  type ReferralRow,
+} from '../lib/supabase';
+import { referralStatusLabel } from '../lib/referral';
 
 export interface AdminViewProps {
   onBackToPanel: () => void;
   onImpersonate: (salon: AdminSalon) => Promise<boolean>;
 }
 
-type AdminSection = 'dashboard' | 'salons' | 'settings';
+type AdminSection = 'dashboard' | 'salons' | 'indicacoes' | 'settings';
 
 type ActionKind = 'status' | 'impersonate' | 'plan' | 'reset';
 
@@ -111,6 +118,12 @@ const NAV_ITEMS: Array<{
     label: 'Salões',
     description: 'Assinaturas e acessos',
     icon: Store,
+  },
+  {
+    id: 'indicacoes',
+    label: 'Indicações',
+    description: 'Mês grátis de quem indicou',
+    icon: Gift,
   },
   {
     id: 'settings',
@@ -182,6 +195,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [acting, setActing] = useState<{ id: string; action: ActionKind } | null>(null);
   const [query, setQuery] = useState('');
+  const [referrals, setReferrals] = useState<ReferralRow[]>([]);
+  const [referralsLoading, setReferralsLoading] = useState(false);
+  const [referralsError, setReferralsError] = useState<string | null>(null);
   const [paymentsSalon, setPaymentsSalon] = useState<AdminSalon | null>(null);
 
   const [editSalon, setEditSalon] = useState<AdminSalon | null>(null);
@@ -211,6 +227,34 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
     setLoadError(result.error);
     setLoading(false);
   }, []);
+
+  const loadReferrals = useCallback(async () => {
+    setReferralsLoading(true);
+    const result = await fetchAdminReferrals();
+    setReferrals(result.referrals);
+    setReferralsError(result.error);
+    setReferralsLoading(false);
+  }, []);
+
+  useEffect(() => {
+    if (section === 'indicacoes') void loadReferrals();
+  }, [section, loadReferrals]);
+
+  const handleReferralStatus = async (referral: ReferralRow, status: string) => {
+    const result = await adminUpdateReferral(referral.id, status);
+    if (result.error) {
+      setFeedback({ kind: 'error', message: `Não foi possível atualizar a indicação: ${result.error}` });
+      return;
+    }
+    setFeedback({
+      kind: 'success',
+      message:
+        status === 'recompensa_aplicada'
+          ? `Mês grátis marcado como aplicado para quem indicou ${referral.indicadaNome}.`
+          : 'Indicação atualizada.',
+    });
+    await loadReferrals();
+  };
 
   // Recarrega a lista sem exibir o skeleton (usado depois de editar um salão).
   const reloadSalons = useCallback(async () => {
@@ -681,7 +725,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
 
         <main className="min-w-0 flex-1">
           {/* Mobile navigation */}
-          <div className="mb-6 grid grid-cols-3 gap-2 lg:hidden">
+          <div className="mb-6 grid grid-cols-2 sm:grid-cols-4 gap-2 lg:hidden">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = section === item.id;
@@ -1187,6 +1231,86 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                 via RLS. "Entrar como" abre uma visualização somente leitura dos dados do salão,
                 mantendo a sua sessão de superadmin.
               </p>
+            </section>
+          )}
+
+          {section === 'indicacoes' && (
+            <section>
+              <h1 className="text-2xl font-extrabold tracking-tight text-zinc-950 sm:text-3xl">
+                Indicações
+              </h1>
+              <p className="mt-1 text-sm text-zinc-600 max-w-3xl">
+                Quando a indicada assina um plano pago, a indicação fica como
+                “recompensa pendente”. Aplique <strong>1 mês grátis</strong> para quem indicou
+                direto no Asaas (desconto/isenção da próxima cobrança da assinatura dela) e
+                depois marque aqui como aplicada — o Payment Link recorrente não tem crédito
+                automático seguro, então este passo é manual-assistido.
+              </p>
+
+              {referralsLoading ? (
+                <p className="mt-8 text-sm text-zinc-500">Carregando indicações...</p>
+              ) : referralsError ? (
+                <p role="alert" className="mt-8 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                  Não foi possível carregar as indicações ({referralsError}). Confira se a
+                  migração de indicações já foi aplicada no banco.
+                </p>
+              ) : referrals.length === 0 ? (
+                <p className="mt-8 rounded-xl border border-dashed border-zinc-300 bg-white p-6 text-sm text-zinc-500">
+                  Nenhuma indicação registrada ainda. As donas compartilham o link na aba
+                  Indicação do painel.
+                </p>
+              ) : (
+                <div className="mt-8 space-y-3">
+                  {referrals.map((referral) => (
+                    <Card key={referral.id} className="gap-0 rounded-2xl border border-zinc-200 bg-white p-5 ring-0 shadow-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="text-sm">
+                          <p className="font-bold text-zinc-900">
+                            {referral.indicanteNome ?? 'Indicante'} → {referral.indicadaNome}
+                          </p>
+                          <p className="text-xs text-zinc-500 mt-0.5">
+                            Código {referral.codigo ?? '—'}
+                            {referral.createdAt
+                              ? ` • indicada em ${new Date(referral.createdAt).toLocaleDateString('pt-BR')}`
+                              : ''}
+                            {referral.convertidaEm
+                              ? ` • assinou em ${new Date(referral.convertidaEm).toLocaleDateString('pt-BR')}`
+                              : ''}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant="outline" className={
+                            referral.status === 'recompensa_pendente'
+                              ? 'border-amber-300 bg-amber-50 text-amber-800'
+                              : referral.status === 'recompensa_aplicada'
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                : 'border-zinc-200 bg-white text-zinc-600'
+                          }>
+                            {referralStatusLabel(referral.status)}
+                          </Badge>
+                          {referral.status === 'recompensa_pendente' && (
+                            <Button
+                              className="h-9 rounded-xl bg-purple-600 px-3 text-sm font-semibold hover:bg-purple-700"
+                              onClick={() => void handleReferralStatus(referral, 'recompensa_aplicada')}
+                            >
+                              Marcar mês grátis aplicado
+                            </Button>
+                          )}
+                          {referral.status === 'pendente' && (
+                            <Button
+                              variant="outline"
+                              className="h-9 rounded-xl border-zinc-300 bg-white px-3 text-sm font-semibold text-zinc-700"
+                              onClick={() => void handleReferralStatus(referral, 'cancelada')}
+                            >
+                              Cancelar
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+              )}
             </section>
           )}
 

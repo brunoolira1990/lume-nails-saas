@@ -5,5 +5,11 @@
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/trial-alerts",
+      "schedule": "0 12 * * *"
+    }
   ]
 }

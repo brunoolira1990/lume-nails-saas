@@ -66,6 +66,9 @@ interface AsaasPaymentLink {
   url?: string;
   name?: string;
   status?: string;
+  value?: number;
+  chargeType?: string;
+  subscriptionCycle?: string;
 }
 
 function json(body: Record<string, unknown>, status = 200): Response {
@@ -260,6 +263,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
         const url = link.url?.trim() ?? '';
         if (!url) {
           throw new Error('Asaas não retornou URL para o link existente.');
+        }
+        // Divergência landing x Asaas não passa em silêncio: se o link foi
+        // editado no Asaas (valor/ciclo/status), o sync acusa em vez de
+        // publicar um checkout diferente do plano anunciado.
+        if (typeof link.value === 'number' && link.value !== plan.price) {
+          throw new Error(
+            `Link do plano ${plan.label} está com valor R$ ${link.value} no Asaas, mas o plano é R$ ${plan.price}. Corrija o link no Asaas ou gere um novo.`
+          );
+        }
+        if (link.chargeType && link.chargeType !== 'RECURRENT') {
+          throw new Error(`Link do plano ${plan.label} não é recorrente no Asaas (${link.chargeType}).`);
+        }
+        if (link.subscriptionCycle && link.subscriptionCycle !== 'MONTHLY') {
+          throw new Error(`Link do plano ${plan.label} não é mensal no Asaas (${link.subscriptionCycle}).`);
+        }
+        if (link.status && link.status.toUpperCase() !== 'ACTIVE') {
+          throw new Error(`Link do plano ${plan.label} está ${link.status} no Asaas.`);
         }
         updates[plan.idField] = existingId;
         updates[plan.urlField] = url;
