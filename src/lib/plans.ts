@@ -109,7 +109,7 @@ export const PLAN_FEATURES: Record<PlanFeature, PlanFeatureInfo> = {
     minPlan: 'pro',
     label: 'Portal da cliente',
     description:
-      'Link próprio para sua cliente agendar sozinha pelo celular, nos horários livres do seu funcionamento — sem você parar o atendimento para responder mensagem.',
+      'Link próprio para sua cliente agendar, consultar e cancelar sozinha pelo celular, nos horários livres do seu funcionamento — sem você parar o atendimento para responder mensagem.',
   },
   fidelidade: {
     minPlan: 'pro',
@@ -119,9 +119,9 @@ export const PLAN_FEATURES: Record<PlanFeature, PlanFeatureInfo> = {
   },
   esmalteca: {
     minPlan: 'pro',
-    label: 'Esmalteca',
+    label: 'Esmalteca (diferencial de unhas)',
     description:
-      'Catálogo de esmaltes do estúdio organizado por cor e marca, para você e suas clientes escolherem sem bagunça.',
+      'Para quem faz unhas: catálogo de esmaltes organizado por cor e marca, para você e suas clientes escolherem sem bagunça. Quem é de outra área nem vê esta tela.',
   },
   mensagens_whatsapp: {
     minPlan: 'pro',
@@ -155,9 +155,9 @@ export const PLAN_FEATURES: Record<PlanFeature, PlanFeatureInfo> = {
   },
   simulador: {
     minPlan: 'premium',
-    label: 'Simulador de unhas',
+    label: 'Simulador de unhas (diferencial de unhas)',
     description:
-      'Sua cliente visualiza formatos e cores de esmalte antes de decidir — menos dúvida, mais confiança para fechar o serviço.',
+      'Para manicures: sua cliente visualiza formatos e cores de esmalte antes de decidir — menos dúvida, mais confiança para fechar o serviço.',
   },
 };
 

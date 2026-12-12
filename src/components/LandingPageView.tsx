@@ -47,10 +47,22 @@ const SALES_INSTAGRAM_LABEL = '@lumenails.app';
 
 /** Links de seção da landing — usados no desktop e no menu mobile. */
 const NAV_LINKS = [
-  { href: '#funcionalidades', label: 'Funcionalidades' },
+  { href: '#beneficios', label: 'Benefícios' },
+  { href: '#como-funciona', label: 'Como funciona' },
   { href: '#planos', label: 'Planos' },
   { href: '#faq', label: 'Perguntas' },
 ] as const;
+
+const AREAS = [
+  'Manicure e unhas',
+  'Sobrancelha',
+  'Limpeza de pele e estética facial',
+  'Cílios',
+  'Depilação',
+  'Massagem e bem-estar',
+  'Cabelo',
+  'Maquiagem',
+];
 
 export interface LandingPageViewProps {
   services: ServiceItem[];
@@ -88,32 +100,32 @@ export interface LandingFaq {
 
 const FEATURES: LandingFeature[] = [
   {
-    id: 'agenda',
-    title: 'Agenda Inteligente',
+    id: 'agenda-cheia',
+    title: 'Agenda cheia sem viver no WhatsApp',
     description:
-      'Agendamentos online 24h, bloqueio de horários e uma visão clara do dia para reduzir faltas e conflitos.',
+      'Sua cliente escolhe serviço, dia e horário pelo seu link, só nos horários livres do seu funcionamento. Você para de interromper o atendimento para responder “tem horário?”.',
     icon: CalendarDays,
   },
   {
-    id: 'financeiro',
-    title: 'Gestão Financeira',
+    id: 'lembrete',
+    title: 'Lembrete anti-falta, pronto para enviar',
     description:
-      'Receitas, despesas e fluxo de caixa em tempo real, sem depender de planilhas paralelas.',
-    icon: Wallet,
+      'O Lume separa quem tem horário amanhã e nas próximas horas e deixa a mensagem pronta no WhatsApp. Menos esquecimento, menos horário vago.',
+    icon: Clock,
   },
   {
-    id: 'portal',
-    title: 'Portal da Cliente',
+    id: 'cliente-sozinha',
+    title: 'A cliente se vira sozinha',
     description:
-      'Sua cliente agenda, consulta horários e acompanha o cartão fidelidade sozinha, pelo celular.',
+      'Ela agenda, consulta os próximos horários e cancela online até 2 horas antes pelo portal — o horário liberado volta para a grade na hora.',
     icon: Smartphone,
   },
   {
-    id: 'fidelidade',
-    title: 'Cartão Fidelidade',
+    id: 'financeiro',
+    title: 'Dinheiro do estúdio sob controle',
     description:
-      'Programa de fidelidade digital que reconhece clientes recorrentes e incentiva o retorno ao estúdio.',
-    icon: Gift,
+      'Receitas, despesas e fluxo de caixa no mesmo lugar da agenda, sem planilha paralela e sem adivinhar quanto o mês rendeu.',
+    icon: Wallet,
   },
 ];
 
@@ -122,13 +134,13 @@ const PLANS: LandingPlan[] = [
     id: 'basico',
     name: 'Básico',
     price: 49,
-    description: 'Para organizar o essencial do estúdio',
+    description: 'O essencial para sair do caderno, em qualquer área da beleza',
     features: [
       'Agenda do estúdio',
-      'Cadastro de clientes e fichas',
-      'Catálogo de serviços e preços',
+      'Clientes e fichas da sua área',
+      'Serviços e preços do seu jeito',
       'Horários de funcionamento',
-      'Acesso pelo celular',
+      'Acesso pelo celular e computador',
     ],
     cta: 'Assinar Agora',
   },
@@ -136,14 +148,14 @@ const PLANS: LandingPlan[] = [
     id: 'pro',
     name: 'Pro',
     price: 89,
-    description: 'Para profissionalizar a gestão',
+    description: 'Para encher a agenda e profissionalizar o estúdio',
     features: [
       'Tudo do plano Básico',
-      'Gestão financeira e fluxo de caixa',
-      'Portal da Cliente (agendamento online)',
+      'Portal da Cliente: ela agenda e cancela sozinha',
+      'Lembretes anti-falta no WhatsApp',
+      'Financeiro e fluxo de caixa',
       'Cartão fidelidade digital',
-      'Esmalteca (para quem faz unhas)',
-      'Lembretes e mensagens de WhatsApp',
+      'Esmalteca — diferencial para quem faz unhas',
     ],
     cta: 'Assinar Pro',
     highlighted: true,
@@ -152,11 +164,11 @@ const PLANS: LandingPlan[] = [
     id: 'premium',
     name: 'Premium',
     price: 149,
-    description: 'Para quem quer ir além',
+    description: 'Para crescer com Google, automação e acompanhamento',
     features: [
       'Tudo do plano Pro',
       'Google e avaliações do estúdio',
-      'Simulador de unhas',
+      'Simulador de unhas — diferencial para manicures',
       'Lembrete automático via WhatsApp oficial',
       'Suporte prioritário no WhatsApp',
       'Acompanhamento de implantação',
@@ -167,13 +179,13 @@ const PLANS: LandingPlan[] = [
     id: 'personalizado',
     name: 'Personalizado',
     price: null,
-    description: 'O sistema adaptado ao seu estúdio',
+    description: 'Sob medida para o seu estúdio e a sua área',
     features: [
       'Tudo do plano Premium',
-      'Adaptado às funções do seu estúdio',
-      'Outras áreas e fluxos próprios',
-      'Implantação acompanhada',
-      'Proposta montada com você',
+      'Adaptado às funções da sua área',
+      'Fluxos próprios do seu atendimento',
+      'Implantação acompanhada de perto',
+      'Proposta montada com você no WhatsApp',
     ],
     cta: 'Montar minha proposta',
   },
@@ -183,32 +195,37 @@ const FAQS: LandingFaq[] = [
   {
     question: 'Só serve para manicure?',
     answer:
-      'Não. O Lume Nails nasceu com as manicures (tem até esmalteca e simulador de unhas), mas você cadastra os serviços do seu estúdio do seu jeito: design de sobrancelha, limpeza de pele, extensão de cílios, depilação, massagem e o que mais você atender, cada um com preço, duração e categoria próprios. No teste grátis você já escolhe o seu segmento e começa com exemplos da sua área.',
+      'Não. O Lume nasceu com as manicures (tem até esmalteca e simulador de unhas como diferenciais), mas serve para estúdio de beleza em geral: sobrancelha, limpeza de pele, cílios, depilação, massagem, cabelo, maquiagem e o que mais você atender. Você cadastra seus serviços com nome, preço, duração e categoria próprios — e no teste grátis já começa com exemplos da sua área.',
   },
   {
-    question: 'Preciso instalar algum programa?',
+    question: 'Já uso caderno e WhatsApp. Por que mudar?',
     answer:
-      'Não. O Lume Nails funciona no navegador, no computador e no celular. Você entra com seu login e já começa a usar.',
+      'Porque o caderno não avisa a cliente, não mostra horário livre para ela agendar sozinha e não soma o financeiro. No Lume, sua cliente agenda pelo seu link nos horários livres, o lembrete anti-falta fica pronto para enviar e você enxerga agenda e caixa no celular. Você continua usando seu WhatsApp normalmente.',
+  },
+  {
+    question: 'Minha cliente vai saber usar o link de agendamento?',
+    answer:
+      'Vai: ela abre o link, escolhe o serviço, o dia e o horário e confirma com nome e WhatsApp — sem baixar aplicativo e sem criar conta. Depois ela consulta e cancela os próprios horários pelo mesmo link, até 2 horas antes.',
   },
   {
     question: 'Como funciona o teste grátis de 7 dias?',
     answer:
-      'Você cria sua conta aqui no site e usa o sistema por 7 dias no seu estúdio. Depois dos 7 dias, você assina só se quiser continuar — pelo site ou pelo WhatsApp, com seus dados salvos. Se não quiser, é só não assinar.',
+      'Você cria sua conta aqui no site, escolhe sua área e usa o sistema por 7 dias no seu estúdio, com seus serviços e horários reais. Depois dos 7 dias, você assina só se quiser continuar — pelo site ou pelo WhatsApp, com seus dados salvos. Se não quiser, é só não assinar.',
   },
   {
-    question: 'Como começo a usar no meu estúdio?',
+    question: 'Preciso instalar algum programa ou trocar de número?',
     answer:
-      'Comece pelo teste grátis de 7 dias aqui no site ou fale com nosso time pelo WhatsApp. A gente ajuda a configurar seus serviços, horários e o link de agendamento do seu estúdio.',
+      'Não. O Lume funciona no navegador, no celular e no computador, e o WhatsApp continua sendo o seu número de sempre.',
   },
   {
-    question: 'O portal da cliente funciona no celular?',
+    question: 'E se eu não gostar ou quiser mudar de plano?',
     answer:
-      'Sim. O painel do estúdio e o portal da cliente são responsivos e funcionam direto no navegador do celular.',
+      'Você pode evoluir ou ajustar o plano conforme a rotina do estúdio cresce, falando com nosso time. E o teste de 7 dias existe justamente para você decidir com o sistema rodando na sua rotina, não no achismo.',
   },
   {
-    question: 'Posso mudar de plano depois?',
+    question: 'Qual plano é o certo para mim?',
     answer:
-      'Sim. Você pode evoluir ou ajustar o plano conforme a rotina do estúdio cresce. Fale com nosso time para fazer a troca.',
+      'Se você quer só organizar agenda, clientes e serviços, o Básico resolve. Se quer que a cliente agende sozinha, lembrete anti-falta e financeiro, o Pro é o mais escolhido. Premium adiciona Google/avaliações e lembrete automático oficial. E se o seu estúdio tem um fluxo próprio, o Personalizado adapta o sistema à sua área — a proposta é montada no WhatsApp.',
   },
 ];
 
@@ -442,7 +459,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           className="pointer-events-none absolute -left-40 top-40 h-80 w-80 rounded-full bg-violet-100/60 blur-3xl"
         />
 
-        <div className="relative mx-auto grid max-w-7xl grid-cols-1 items-center gap-16 px-4 pb-24 pt-16 sm:px-6 sm:pt-24 lg:grid-cols-2 lg:px-8 lg:pb-32">
+        <div className="relative mx-auto grid max-w-7xl grid-cols-1 items-center gap-10 px-4 pb-14 pt-10 sm:px-6 sm:pt-16 lg:grid-cols-2 lg:gap-16 lg:px-8 lg:pb-24">
           {/* Hero copy */}
           <div className="text-center lg:text-left">
             <Badge
@@ -453,21 +470,22 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-purple-500 opacity-60" />
                 <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-purple-600" />
               </span>
-              Novo: Gestão inteligente
+              Para manicure, sobrancelha, pele, cílios e mais
             </Badge>
 
-            <h1 className="mt-6 text-5xl font-extrabold leading-[1.05] tracking-tight text-zinc-950 lg:text-6xl">
-              O sistema definitivo para o seu{' '}
+            <h1 className="mt-5 text-4xl font-extrabold leading-[1.08] tracking-tight text-zinc-950 sm:text-5xl lg:text-6xl">
+              Sua agenda no WhatsApp virou bagunça?{' '}
               <span className="bg-gradient-to-r from-purple-600 to-purple-900 bg-clip-text text-transparent">
-                {' estúdio de beleza'}
+                {'Sua cliente agenda sozinha'}
               </span>
-              .
+{' '}
+              e você só atende.
             </h1>
 
             <p className="mx-auto mt-6 max-w-xl text-lg leading-relaxed text-zinc-600 lg:mx-0">
-              Agenda, clientes, financeiro e portal da cliente em um só lugar — para manicure,
-              sobrancelha, limpeza de pele, cílios e outros serviços de beleza. Menos planilhas,
-              menos mensagens perdidas e mais tempo para encantar suas clientes.
+              Link de agendamento do seu estúdio, lembrete anti-falta pronto no WhatsApp e
+              financeiro sob controle — para manicure, sobrancelha, limpeza de pele, cílios,
+              depilação, massagem, cabelo e maquiagem. Teste grátis por 7 dias na sua rotina real.
             </p>
 
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row lg:justify-start">
@@ -490,7 +508,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               </CheckoutButton>
             </div>
             <p className="mt-3 text-xs text-zinc-500">
-              Depois dos 7 dias, você assina só se quiser continuar.
+              7 dias grátis no plano que você escolher. Depois, assina só se quiser continuar.
             </p>
 
             <button
@@ -599,22 +617,22 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
 
                   <div className="mt-3 grid grid-cols-3 gap-2">
                     <div className="rounded-lg border border-zinc-100 bg-white p-2">
-                      <p className="text-[9px] text-zinc-500">Faturamento</p>
-                      <p className="mt-0.5 text-xs font-bold text-zinc-900">R$ 4.280</p>
+                      <p className="text-[9px] text-zinc-500">Financeiro</p>
+                      <p className="mt-0.5 text-xs font-bold text-zinc-900">Em dia</p>
                       <p className="mt-0.5 flex items-center gap-0.5 text-[9px] font-medium text-emerald-600">
                         <TrendingUp className="h-2.5 w-2.5" />
-                        +12,4%
+                        sem planilha
                       </p>
                     </div>
                     <div className="rounded-lg border border-zinc-100 bg-white p-2">
-                      <p className="text-[9px] text-zinc-500">Agendamentos</p>
-                      <p className="mt-0.5 text-xs font-bold text-zinc-900">12</p>
-                      <p className="mt-0.5 text-[9px] font-medium text-purple-600">3 novos hoje</p>
+                      <p className="text-[9px] text-zinc-500">Agenda de hoje</p>
+                      <p className="mt-0.5 text-xs font-bold text-zinc-900">Organizada</p>
+                      <p className="mt-0.5 text-[9px] font-medium text-purple-600">sem conflito</p>
                     </div>
                     <div className="rounded-lg border border-zinc-100 bg-white p-2">
-                      <p className="text-[9px] text-zinc-500">Ocupação</p>
-                      <p className="mt-0.5 text-xs font-bold text-zinc-900">86%</p>
-                      <p className="mt-0.5 text-[9px] font-medium text-zinc-500">da agenda</p>
+                      <p className="text-[9px] text-zinc-500">Portal da cliente</p>
+                      <p className="mt-0.5 text-xs font-bold text-zinc-900">Ativo</p>
+                      <p className="mt-0.5 text-[9px] font-medium text-zinc-500">ela agenda sozinha</p>
                     </div>
                   </div>
 
@@ -622,9 +640,9 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                     <div className="mb-3 flex items-center justify-between">
                       <p className="flex items-center gap-1.5 text-[10px] font-semibold text-zinc-700">
                         <BarChart3 className="h-3 w-3 text-purple-600" />
-                        Faturamento da semana
+                        Semana do estúdio
                       </p>
-                      <span className="text-[9px] font-medium text-emerald-600">+18%</span>
+                      <span className="text-[9px] font-medium text-emerald-600">agenda + caixa</span>
                     </div>
                     <div className="flex h-20 items-end gap-1.5">
                       {WEEK_BARS.map((bar) => (
@@ -692,21 +710,21 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
       </section>
 
       {/* Features */}
-      <section id="funcionalidades" className="scroll-mt-20 py-24">
+      <section id="beneficios" className="scroll-mt-20 py-16 sm:py-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-2xl text-center">
             <Badge
               variant="outline"
               className="h-auto rounded-full border-zinc-200 bg-white px-3 py-1 text-xs font-medium text-purple-700"
             >
-              Funcionalidades
+              Benefícios
             </Badge>
             <h2 className="mt-4 text-3xl font-extrabold tracking-tight text-zinc-950 sm:text-4xl">
-              Tudo o que o seu estúdio precisa para funcionar bem
+              Menos mensagem perdida. Mais horário preenchido.
             </h2>
             <p className="mt-4 text-base leading-relaxed text-zinc-600">
-              Um software pensado para a rotina de quem atende, gerencia e cuida de cada detalhe do
-              estúdio.
+              Feito para a rotina de quem atende o dia todo e ainda precisa cuidar da agenda,
+              das clientes e do caixa — em qualquer área da beleza.
             </p>
           </div>
 
@@ -729,37 +747,103 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           </div>
 
           <p className="mt-8 text-center text-xs text-zinc-500">
-            Também incluso: esmalteca e simulador de unhas para manicures, e gestão do Google Meu Negócio para todo estúdio.
+            Para quem faz unhas, ainda tem esmalteca e simulador como diferenciais. Para todo
+            estúdio: cartão fidelidade, portal da cliente e Google/avaliações nos planos certos.
           </p>
         </div>
       </section>
 
-      {/* Social proof */}
-      <section className="border-y border-zinc-200/80 bg-white py-16">
+      {/* Áreas atendidas */}
+      <section className="border-y border-zinc-200/80 bg-white py-12">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="text-center">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-purple-700">
-              Prova social
-            </p>
-            <h2 className="mx-auto mt-3 max-w-2xl text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl">
-              Estúdios de beleza já organizam sua rotina com o Lume Nails
-            </h2>
-          </div>
-          <div className="mt-10 grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {[
-              'Agenda online 24h',
-              'Financeiro em tempo real',
-              'Portal da Cliente',
-              'Cartão fidelidade digital',
-            ].map((item) => (
-              <div
-                key={item}
-                className="flex items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-[#FAFAFA] px-3 py-3 text-xs font-medium text-zinc-600"
+          <p className="text-center text-xs font-semibold uppercase tracking-[0.2em] text-purple-700">
+            Feito para a sua área
+          </p>
+          <h2 className="mx-auto mt-3 max-w-2xl text-center text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl">
+            Um sistema para o estúdio de beleza inteiro
+          </h2>
+          <div className="mt-8 flex flex-wrap justify-center gap-2">
+            {AREAS.map((area) => (
+              <span
+                key={area}
+                className="inline-flex items-center gap-1.5 rounded-full border border-purple-200 bg-purple-50 px-3.5 py-1.5 text-xs font-semibold text-purple-800"
               >
-                <Check className="h-3.5 w-3.5 shrink-0 text-purple-600" />
-                {item}
-              </div>
+                <Check className="h-3.5 w-3.5" />
+                {area}
+              </span>
             ))}
+          </div>
+          <p className="mx-auto mt-5 max-w-xl text-center text-sm text-zinc-500">
+            Seus serviços, preços e durações do seu jeito — e os textos do portal da cliente
+            acompanham a área do seu estúdio.
+          </p>
+        </div>
+      </section>
+
+      {/* Como funciona + vídeo */}
+      <section id="como-funciona" className="scroll-mt-20 py-16 sm:py-24">
+        <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-12 px-4 sm:px-6 lg:grid-cols-[1.15fr_0.85fr] lg:px-8">
+          <div>
+            <Badge
+              variant="outline"
+              className="h-auto rounded-full border-zinc-200 bg-white px-3 py-1 text-xs font-medium text-purple-700"
+            >
+              Como funciona
+            </Badge>
+            <h2 className="mt-4 text-3xl font-extrabold tracking-tight text-zinc-950 sm:text-4xl">
+              Em 3 passos, sua cliente já agenda sozinha
+            </h2>
+            <ol className="mt-8 space-y-5">
+              {[
+                {
+                  title: 'Crie sua conta e escolha sua área',
+                  text: 'Teste grátis de 7 dias no plano que você escolher, já com serviços de exemplo da sua área para ajustar nomes, preços e durações.',
+                },
+                {
+                  title: 'Compartilhe seu link de agendamento',
+                  text: 'Coloque na bio do Instagram e mande no WhatsApp. A cliente escolhe serviço e horário livre, sem baixar aplicativo.',
+                },
+                {
+                  title: 'Atenda com a agenda organizada',
+                  text: 'Os agendamentos caem na sua agenda, o lembrete anti-falta fica pronto para enviar e o financeiro acompanha cada atendimento.',
+                },
+              ].map((step, index) => (
+                <li key={step.title} className="flex gap-4">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-purple-600 text-sm font-bold text-white shadow-sm shadow-purple-600/30">
+                    {index + 1}
+                  </span>
+                  <div>
+                    <h3 className="text-base font-bold text-zinc-900">{step.title}</h3>
+                    <p className="mt-1 text-sm leading-relaxed text-zinc-600">{step.text}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+            <Button
+              size="lg"
+              className="mt-8 h-12 w-full rounded-xl bg-gradient-to-r from-purple-600 to-purple-700 px-6 text-base font-semibold shadow-lg shadow-purple-600/20 hover:from-purple-700 hover:to-purple-800 sm:w-auto"
+              onClick={() => onStartTrial?.('pro')}
+            >
+              Começar meu teste de 7 dias
+              <ArrowRight className="ml-1 h-4 w-4" />
+            </Button>
+          </div>
+
+          <div className="mx-auto w-full max-w-[320px]">
+            <div className="overflow-hidden rounded-[2rem] border border-zinc-200 bg-zinc-950 shadow-2xl shadow-purple-900/20">
+              <video
+                className="aspect-[9/16] w-full object-cover"
+                src="/lume-demo.mp4"
+                poster="/lume-demo-poster.jpg"
+                preload="none"
+                controls
+                playsInline
+                aria-label="Vídeo de demonstração do Lume Nails"
+              />
+            </div>
+            <p className="mt-3 text-center text-xs text-zinc-500">
+              Veja o Lume em ação: agenda, portal da cliente e lembretes.
+            </p>
           </div>
         </div>
       </section>
@@ -778,8 +862,9 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               Escolha o plano do seu estúdio
             </h2>
             <p className="mt-4 text-base leading-relaxed text-zinc-600">
-              Planos para acompanhar o momento do seu negócio. Teste o Básico, o Pro ou o
-              Premium grátis por 7 dias — depois, você assina só se quiser continuar. Ou monte o Personalizado com a gente.
+              Compare pelo que sua rotina pede hoje. Básico, Pro e Premium você testa grátis
+              por 7 dias e assina só se quiser continuar. O Personalizado é montado com você,
+              para o fluxo da sua área.
             </p>
           </div>
 
@@ -791,12 +876,19 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                   'relative flex h-full flex-col gap-0 overflow-visible rounded-3xl p-6 ring-0 sm:p-8',
                   plan.highlighted
                     ? 'border-2 border-purple-500 bg-purple-50/60 shadow-xl shadow-purple-600/10 lg:-mt-3 lg:mb-3'
-                    : 'border border-zinc-200 bg-white shadow-sm'
+                    : plan.id === 'personalizado'
+                      ? 'border-2 border-amber-400 bg-amber-50/50 shadow-lg shadow-amber-600/10 lg:-mt-3 lg:mb-3'
+                      : 'border border-zinc-200 bg-white shadow-sm'
                 )}
               >
                 {plan.highlighted && (
                   <Badge className="absolute -top-3 left-1/2 z-10 h-6 -translate-x-1/2 rounded-full bg-purple-600 px-3 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm">
-                    Mais Popular
+                    Mais escolhido
+                  </Badge>
+                )}
+                {plan.id === 'personalizado' && (
+                  <Badge className="absolute -top-3 left-1/2 z-10 h-6 -translate-x-1/2 whitespace-nowrap rounded-full bg-amber-500 px-3 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm">
+                    Sob medida
                   </Badge>
                 )}
 
@@ -969,11 +1061,11 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               <Sparkles className="h-7 w-7" />
             </div>
             <h2 className="mx-auto mt-6 max-w-2xl text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
-              Pronto para deixar o seu estúdio no piloto automático?
+              Pronto para parar de organizar horário na mão?
             </h2>
             <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-purple-100">
-              Comece com 7 dias grátis e organize agenda, clientes e financeiro em um só
-              lugar. Depois, você assina só se quiser continuar.
+              Comece com 7 dias grátis: sua cliente agenda sozinha, o lembrete anti-falta fica
+              pronto e o caixa sai da planilha. Depois, você assina só se quiser continuar.
             </p>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <Button
@@ -1020,8 +1112,11 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-zinc-500">
-            <a href="#funcionalidades" className="transition-colors hover:text-zinc-900">
-              Funcionalidades
+            <a href="#beneficios" className="transition-colors hover:text-zinc-900">
+              Benefícios
+            </a>
+            <a href="#como-funciona" className="transition-colors hover:text-zinc-900">
+              Como funciona
             </a>
             <a href="#planos" className="transition-colors hover:text-zinc-900">
               Planos
@@ -1074,6 +1169,18 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           </div>
         </div>
       </footer>
+
+      {/* CTA fixo no celular: teste grátis sempre ao alcance do polegar */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-purple-100 bg-white/95 px-4 py-3 backdrop-blur-md sm:hidden">
+        <Button
+          className="h-12 w-full rounded-xl bg-gradient-to-r from-purple-600 to-purple-700 text-base font-semibold shadow-lg shadow-purple-600/25"
+          onClick={() => onStartTrial?.('pro')}
+        >
+          Testar 7 dias grátis
+          <ArrowRight className="ml-1 h-4 w-4" />
+        </Button>
+      </div>
+      <div aria-hidden="true" className="h-20 sm:hidden" />
     </div>
   );
 };
