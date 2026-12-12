@@ -108,7 +108,7 @@ const FEATURES: LandingFeature[] = [
   },
   {
     id: 'lembrete',
-    title: 'Lembrete anti-falta, pronto para enviar',
+    title: 'Lembrete pra cliente não esquecer, pronto para enviar',
     description:
       'O Lume separa quem tem horário amanhã e nas próximas horas e deixa a mensagem pronta no WhatsApp. Menos esquecimento, menos horário vago.',
     icon: Clock,
@@ -152,7 +152,7 @@ const PLANS: LandingPlan[] = [
     features: [
       'Tudo do plano Básico',
       'Portal da Cliente: ela agenda e cancela sozinha',
-      'Lembretes anti-falta no WhatsApp',
+      'Lembretes pra cliente não esquecer, no WhatsApp',
       'Financeiro e fluxo de caixa',
       'Cartão fidelidade digital',
       'Esmalteca — diferencial para quem faz unhas',
@@ -200,7 +200,7 @@ const FAQS: LandingFaq[] = [
   {
     question: 'Já uso caderno e WhatsApp. Por que mudar?',
     answer:
-      'Porque o caderno não avisa a cliente, não mostra horário livre para ela agendar sozinha e não soma o financeiro. No Lume, sua cliente agenda pelo seu link nos horários livres, o lembrete anti-falta fica pronto para enviar e você enxerga agenda e caixa no celular. Você continua usando seu WhatsApp normalmente.',
+      'Porque o caderno não avisa a cliente, não mostra horário livre para ela agendar sozinha e não soma o financeiro. No Lume, sua cliente agenda pelo seu link nos horários livres, o lembrete pra cliente não esquecer fica pronto para enviar e você enxerga agenda e caixa no celular. Você continua usando seu WhatsApp normalmente.',
   },
   {
     question: 'Minha cliente vai saber usar o link de agendamento?',
@@ -225,7 +225,7 @@ const FAQS: LandingFaq[] = [
   {
     question: 'Qual plano é o certo para mim?',
     answer:
-      'Se você quer só organizar agenda, clientes e serviços, o Básico resolve. Se quer que a cliente agende sozinha, lembrete anti-falta e financeiro, o Pro é o mais escolhido. Premium adiciona Google/avaliações e lembrete automático oficial. E se o seu estúdio tem um fluxo próprio, o Personalizado adapta o sistema à sua área — a proposta é montada no WhatsApp.',
+      'Se você quer só organizar agenda, clientes e serviços, o Básico resolve. Se quer que a cliente agende sozinha, lembrete pra cliente não esquecer e financeiro, o Pro é o mais escolhido. Premium adiciona Google/avaliações e lembrete automático oficial. E se o seu estúdio tem um fluxo próprio, o Personalizado adapta o sistema à sua área — a proposta é montada no WhatsApp.',
   },
 ];
 
@@ -483,8 +483,8 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             </h1>
 
             <p className="mx-auto mt-6 max-w-xl text-lg leading-relaxed text-zinc-600 lg:mx-0">
-              Link de agendamento do seu estúdio, lembrete anti-falta pronto no WhatsApp e
-              financeiro sob controle — para manicure, sobrancelha, limpeza de pele, cílios,
+              Link de agendamento do seu estúdio, lembrete pra cliente não esquecer do horário e
+              financeiro sob controle. Para manicure, sobrancelha, limpeza de pele, cílios,
               depilação, massagem, cabelo e maquiagem. Teste grátis por 7 dias na sua rotina real.
             </p>
 
@@ -805,7 +805,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 },
                 {
                   title: 'Atenda com a agenda organizada',
-                  text: 'Os agendamentos caem na sua agenda, o lembrete anti-falta fica pronto para enviar e o financeiro acompanha cada atendimento.',
+                  text: 'Os agendamentos caem na sua agenda, o lembrete pra cliente não esquecer fica pronto para enviar e o financeiro acompanha cada atendimento.',
                 },
               ].map((step, index) => (
                 <li key={step.title} className="flex gap-4">
@@ -1064,7 +1064,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               Pronto para parar de organizar horário na mão?
             </h2>
             <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-purple-100">
-              Comece com 7 dias grátis: sua cliente agenda sozinha, o lembrete anti-falta fica
+              Comece com 7 dias grátis: sua cliente agenda sozinha, o lembrete pra cliente não esquecer fica
               pronto e o caixa sai da planilha. Depois, você assina só se quiser continuar.
             </p>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
