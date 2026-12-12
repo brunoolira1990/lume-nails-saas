@@ -142,11 +142,11 @@ create or replace function public.public_my_appointments(p_slug text, p_phone te
 returns table (
   appointment_id text,
   service_names jsonb,
-  date text,
-  time text,
+  appointment_date text,
+  appointment_time text,
   duration_minutes integer,
   total_price numeric,
-  status text,
+  appointment_status text,
   can_cancel boolean
 )
 language plpgsql
@@ -208,7 +208,7 @@ create or replace function public.public_cancel_appointment(
   p_phone text,
   p_appointment_id text
 )
-returns table (appointment_id text, status text)
+returns table (appointment_id text, appointment_status text)
 language plpgsql
 security definer
 set search_path = public

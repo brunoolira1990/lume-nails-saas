@@ -570,11 +570,11 @@ export async function fetchMyAppointments(
       serviceNames: Array.isArray(row.service_names)
         ? (row.service_names as unknown[]).map(String)
         : [],
-      date: readDbString(row, ['date']) ?? '',
-      time: readDbString(row, ['time']) ?? '',
+      date: readDbString(row, ['appointment_date', 'date']) ?? '',
+      time: readDbString(row, ['appointment_time', 'time']) ?? '',
       durationMinutes: Number(readDbValue(row, ['duration_minutes']) ?? 60),
       totalPrice: Number(readDbValue(row, ['total_price']) ?? 0),
-      status: readDbString(row, ['status']) ?? 'agendado',
+      status: readDbString(row, ['appointment_status', 'status']) ?? 'agendado',
       canCancel: Boolean(readDbValue(row, ['can_cancel'])),
     })),
     error: null,
