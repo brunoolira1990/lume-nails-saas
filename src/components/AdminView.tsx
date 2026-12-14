@@ -10,8 +10,11 @@ import {
   Eye,
   EyeOff,
   Gift,
+  CalendarClock,
+  FlaskConical,
   LayoutDashboard,
   Loader2,
+  MessageCircle,
   MoreHorizontal,
   Pencil,
   RefreshCw,
@@ -23,6 +26,7 @@ import {
   TrendingDown,
   TrendingUp,
   Upload,
+  UserPlus,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -82,6 +86,19 @@ import {
   type ReferralRow,
 } from '../lib/supabase';
 import { referralStatusLabel } from '../lib/referral';
+import {
+  dashboardMetrics,
+  isInternalTestSalon,
+  matchesStatusFilter,
+  sortSalons,
+  splitRealAndInternal,
+  trialUrgency,
+  whatsappFollowUpLink,
+  type InternalOverrides,
+  type SalonSort,
+  type SalonStatusFilter,
+  type TrialUrgencyKind,
+} from '../lib/adminInsights';
 
 export interface AdminViewProps {
   onBackToPanel: () => void;
@@ -147,6 +164,54 @@ const PLAN_STYLES: Record<SalonPlan, string> = {
   personalizado: 'border-amber-300 bg-amber-50 text-amber-800',
 };
 
+const URGENCY_STYLES: Record<TrialUrgencyKind, string> = {
+  vencido: 'border-rose-200 bg-rose-50 text-rose-700',
+  hoje: 'border-rose-200 bg-rose-50 text-rose-700',
+  amanha: 'border-amber-200 bg-amber-50 text-amber-800',
+  vencendo: 'border-amber-200 bg-amber-50 text-amber-800',
+  ok: 'border-purple-200 bg-purple-50 text-purple-700',
+};
+
+type AudienceFilter = 'reais' | 'internos' | 'todos';
+
+const AUDIENCE_OPTIONS: Array<{ id: AudienceFilter; label: string }> = [
+  { id: 'reais', label: 'Clientes reais' },
+  { id: 'internos', label: 'Testes internos' },
+  { id: 'todos', label: 'Todos' },
+];
+
+const STATUS_FILTER_OPTIONS: Array<{ id: SalonStatusFilter; label: string }> = [
+  { id: 'todos', label: 'Todos os status' },
+  { id: 'teste_ativo', label: 'Teste ativo' },
+  { id: 'vencendo', label: 'Vencendo em até 2 dias' },
+  { id: 'vencido', label: 'Teste vencido' },
+  { id: 'pagante', label: 'Pagante' },
+];
+
+const SORT_OPTIONS: Array<{ id: SalonSort; label: string }> = [
+  { id: 'vencimento', label: 'Vencimento do teste' },
+  { id: 'recentes', label: 'Cadastros recentes' },
+  { id: 'nome', label: 'Nome' },
+];
+
+const INTERNAL_OVERRIDES_KEY = 'lume-admin-internal-overrides';
+
+function loadInternalOverrides(): InternalOverrides {
+  try {
+    const raw = window.localStorage.getItem(INTERNAL_OVERRIDES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    return Object.fromEntries(
+      Object.entries(parsed as Record<string, unknown>).filter(
+        (entry): entry is [string, boolean] => typeof entry[1] === 'boolean'
+      )
+    );
+  } catch {
+    return {};
+  }
+}
+
 function initials(name: string): string {
   return name
     .split(/\s+/)
@@ -170,10 +235,39 @@ interface StatCardProps {
   hint: string;
   icon: LucideIcon;
   iconClassName: string;
+  onClick?: () => void;
+  highlight?: boolean;
 }
 
-const StatCard: React.FC<StatCardProps> = ({ label, value, hint, icon: Icon, iconClassName }) => (
-  <Card className="gap-0 rounded-2xl border border-zinc-200 bg-white p-5 ring-0 shadow-sm">
+const StatCard: React.FC<StatCardProps> = ({
+  label,
+  value,
+  hint,
+  icon: Icon,
+  iconClassName,
+  onClick,
+  highlight,
+}) => (
+  <Card
+    className={cn(
+      'gap-0 rounded-2xl border bg-white p-5 ring-0 shadow-sm',
+      highlight ? 'border-amber-300 ring-1 ring-amber-200' : 'border-zinc-200',
+      onClick && 'cursor-pointer transition-colors hover:border-purple-300'
+    )}
+    onClick={onClick}
+    role={onClick ? 'button' : undefined}
+    tabIndex={onClick ? 0 : undefined}
+    onKeyDown={
+      onClick
+        ? (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              onClick();
+            }
+          }
+        : undefined
+    }
+  >
     <div className="flex items-start justify-between gap-3">
       <div>
         <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{label}</p>
@@ -195,6 +289,12 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [acting, setActing] = useState<{ id: string; action: ActionKind } | null>(null);
   const [query, setQuery] = useState('');
+  const [audienceFilter, setAudienceFilter] = useState<AudienceFilter>('reais');
+  const [statusFilter, setStatusFilter] = useState<SalonStatusFilter>('todos');
+  const [salonSort, setSalonSort] = useState<SalonSort>('vencimento');
+  const [internalOverrides, setInternalOverrides] = useState<InternalOverrides>(() =>
+    loadInternalOverrides()
+  );
   const [referrals, setReferrals] = useState<ReferralRow[]>([]);
   const [referralsLoading, setReferralsLoading] = useState(false);
   const [referralsError, setReferralsError] = useState<string | null>(null);
@@ -237,8 +337,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
   }, []);
 
   useEffect(() => {
-    if (section === 'indicacoes') void loadReferrals();
-  }, [section, loadReferrals]);
+    // Carrega já na abertura para o Dashboard destacar indicações pendentes.
+    void loadReferrals();
+  }, [loadReferrals]);
 
   const handleReferralStatus = async (referral: ReferralRow, status: string) => {
     const result = await adminUpdateReferral(referral.id, status);
@@ -304,29 +405,29 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
     void loadSettings();
   }, [section, loadSettings]);
 
-  const stats = useMemo(() => {
-    const active = salons.filter((salon) => salon.status === 'ativo');
-    const delinquent = salons.filter((salon) => salon.status === 'inadimplente');
-    const suspended = salons.filter((salon) => salon.status === 'inativo');
-    const mrr = active.reduce((total, salon) => total + (PLAN_PRICES[salon.plan] ?? 0), 0);
-    const churnPercent =
-      salons.length === 0 ? 0 : Math.round((suspended.length / salons.length) * 100);
+  const { real: realSalons, internal: internalSalons } = useMemo(
+    () => splitRealAndInternal(salons, internalOverrides),
+    [salons, internalOverrides]
+  );
 
-    const byPlan = PLAN_ORDER.map((plan) => {
-      const count = salons.filter((salon) => salon.plan === plan).length;
-      return { plan, count, revenue: count * (PLAN_PRICES[plan] ?? 0) };
-    });
+  const now = useMemo(() => new Date(), [salons]);
 
-    return { active, delinquent, suspended, mrr, churnPercent, byPlan };
-  }, [salons]);
+  const stats = useMemo(
+    () => dashboardMetrics(realSalons, PLAN_PRICES, now),
+    [realSalons, now]
+  );
+
+  const pendingReferrals = useMemo(
+    () => referrals.filter((referral) => referral.status === 'recompensa_pendente').length,
+    [referrals]
+  );
 
   const growth = useMemo(() => {
-    const now = new Date();
     const months = Array.from({ length: 6 }, (_, index) => {
       const date = new Date(now.getFullYear(), now.getMonth() - (5 - index), 1);
       const start = date.getTime();
       const end = new Date(date.getFullYear(), date.getMonth() + 1, 1).getTime();
-      const count = salons.filter((salon) => {
+      const count = realSalons.filter((salon) => {
         if (!salon.createdAt) return false;
         const created = new Date(salon.createdAt).getTime();
         return Number.isFinite(created) && created >= start && created < end;
@@ -345,18 +446,48 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
       ...month,
       height: month.count === 0 ? 4 : Math.max(12, Math.round((month.count / max) * 100)),
     }));
-  }, [salons]);
+  }, [realSalons, now]);
 
   const filteredSalons = useMemo(() => {
     const term = normalizeText(query);
-    if (!term) return salons;
+    const audience =
+      audienceFilter === 'reais'
+        ? realSalons
+        : audienceFilter === 'internos'
+          ? internalSalons
+          : salons;
 
-    return salons.filter(
-      (salon) =>
+    const filtered = audience.filter((salon) => {
+      if (!matchesStatusFilter(salon, statusFilter, now)) return false;
+      if (!term) return true;
+      return (
         normalizeText(salon.nome).includes(term) ||
-        normalizeText(salon.email ?? '').includes(term)
-    );
-  }, [salons, query]);
+        normalizeText(salon.email ?? '').includes(term) ||
+        normalizeText(salon.phone ?? '').includes(term)
+      );
+    });
+
+    return sortSalons(filtered, salonSort);
+  }, [salons, realSalons, internalSalons, audienceFilter, statusFilter, query, salonSort, now]);
+
+  const toggleInternalMark = (salon: AdminSalon) => {
+    const nextValue = !isInternalTestSalon(salon, internalOverrides);
+    setInternalOverrides((prev) => {
+      const next = { ...prev, [salon.id]: nextValue };
+      try {
+        window.localStorage.setItem(INTERNAL_OVERRIDES_KEY, JSON.stringify(next));
+      } catch {
+        // Sem localStorage a marcação vale só nesta sessão.
+      }
+      return next;
+    });
+    setFeedback({
+      kind: 'success',
+      message: nextValue
+        ? `${salon.nome} marcado como conta de teste interna e fora das métricas.`
+        : `${salon.nome} marcado como cliente real e de volta às métricas.`,
+    });
+  };
 
   const handleToggleStatus = async (salon: AdminSalon) => {
     const nextStatus: SalonStatus = salon.status === 'inativo' ? 'ativo' : 'inativo';
@@ -776,19 +907,43 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                     Dashboard
                   </h1>
                   <p className="mt-1 text-sm text-zinc-600">
-                    Receita recorrente, churn e evolução da base do Lume Nails.
+                    Testes, receita e evolução dos clientes reais do Lume. Contas de teste
+                    internas ficam fora destas métricas.
                   </p>
                 </div>
                 <Button
                   variant="outline"
                   className="h-9 rounded-xl border-zinc-300 bg-white text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
-                  onClick={() => void loadSalons()}
+                  onClick={() => {
+                    void loadSalons();
+                    void loadReferrals();
+                  }}
                   disabled={loading}
                 >
                   <RefreshCw className={cn('mr-1.5 h-4 w-4', loading && 'animate-spin')} />
                   Atualizar
                 </Button>
               </div>
+
+              {!loading && stats.trialExpiringSoon > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAudienceFilter('reais');
+                    setStatusFilter('vencendo');
+                    setSection('salons');
+                  }}
+                  className="mt-6 flex w-full items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm text-amber-900 transition-colors hover:bg-amber-100"
+                >
+                  <CalendarClock className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    <strong>
+                      {stats.trialExpiringSoon} teste(s) vencendo em até 2 dias.
+                    </strong>{' '}
+                    Toque para ver quem é e chamar no WhatsApp antes de pausar.
+                  </span>
+                </button>
+              )}
 
               {loading ? (
                 <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -802,33 +957,107 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
               ) : (
                 <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                   <StatCard
-                    label="MRR"
+                    label="Testes ativos"
+                    value={String(stats.trialActive)}
+                    hint={
+                      stats.trialExpired > 0
+                        ? `${stats.trialExpired} teste(s) já vencido(s) aguardando decisão`
+                        : 'Estúdios reais testando o Lume agora'
+                    }
+                    icon={FlaskConical}
+                    iconClassName="bg-purple-50 text-purple-600"
+                    onClick={() => {
+                      setAudienceFilter('reais');
+                      setStatusFilter('teste_ativo');
+                      setSection('salons');
+                    }}
+                  />
+                  <StatCard
+                    label="Vencendo em até 2 dias"
+                    value={String(stats.trialExpiringSoon)}
+                    hint="Chame no WhatsApp antes de o teste pausar"
+                    icon={CalendarClock}
+                    iconClassName="bg-amber-50 text-amber-700"
+                    highlight={stats.trialExpiringSoon > 0}
+                    onClick={() => {
+                      setAudienceFilter('reais');
+                      setStatusFilter('vencendo');
+                      setSection('salons');
+                    }}
+                  />
+                  <StatCard
+                    label="Cadastros em 7 dias"
+                    value={String(stats.signupsLast7Days)}
+                    hint={`${realSalons.length} cliente(s) real(is) no total · ${internalSalons.length} conta(s) interna(s) fora da conta`}
+                    icon={UserPlus}
+                    iconClassName="bg-sky-50 text-sky-700"
+                    onClick={() => {
+                      setAudienceFilter('reais');
+                      setStatusFilter('todos');
+                      setSalonSort('recentes');
+                      setSection('salons');
+                    }}
+                  />
+                  <StatCard
+                    label="Indicações pendentes"
+                    value={String(pendingReferrals)}
+                    hint={
+                      pendingReferrals > 0
+                        ? 'Mês grátis aguardando aplicação no Asaas'
+                        : 'Nenhum mês grátis aguardando aplicação'
+                    }
+                    icon={Gift}
+                    iconClassName="bg-rose-50 text-rose-600"
+                    highlight={pendingReferrals > 0}
+                    onClick={() => setSection('indicacoes')}
+                  />
+                  <StatCard
+                    label="MRR estimado"
                     value={formatBRL(stats.mrr)}
-                    hint="Receita recorrente mensal dos salões ativos"
+                    hint="Receita recorrente mensal dos pagantes reais"
                     icon={Wallet}
                     iconClassName="bg-purple-50 text-purple-600"
                   />
                   <StatCard
-                    label="Churn"
-                    value={`${stats.churnPercent}%`}
-                    hint={`${stats.suspended.length} salão(ões) suspenso(s) de ${salons.length}`}
-                    icon={TrendingDown}
-                    iconClassName="bg-rose-50 text-rose-600"
-                  />
-                  <StatCard
-                    label="Salões ativos"
-                    value={String(stats.active.length)}
-                    hint={`${salons.length} salão(ões) cadastrado(s) no total`}
+                    label="Pagantes"
+                    value={String(stats.paying)}
+                    hint="Estúdios reais com assinatura ativa"
                     icon={Users}
                     iconClassName="bg-emerald-50 text-emerald-700"
+                    onClick={() => {
+                      setAudienceFilter('reais');
+                      setStatusFilter('pagante');
+                      setSection('salons');
+                    }}
                   />
                   <StatCard
                     label="Inadimplentes"
-                    value={String(stats.delinquent.length)}
+                    value={String(stats.delinquent)}
                     hint="Assinaturas aguardando regularização"
                     icon={AlertTriangle}
                     iconClassName="bg-amber-50 text-amber-700"
                   />
+                  <StatCard
+                    label="Churn"
+                    value={`${stats.churnPercent}%`}
+                    hint={`${stats.suspended} salão(ões) suspenso(s) de ${realSalons.length} cliente(s) real(is)`}
+                    icon={TrendingDown}
+                    iconClassName="bg-rose-50 text-rose-600"
+                  />
+                </div>
+              )}
+
+              {!loading && realSalons.length === 0 && (
+                <div className="mt-6 rounded-2xl border border-dashed border-zinc-300 bg-white px-5 py-6 text-center">
+                  <UserPlus className="mx-auto h-8 w-8 text-purple-500" />
+                  <p className="mt-2 text-sm font-semibold text-zinc-900">
+                    Nenhum cliente real ainda
+                  </p>
+                  <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-zinc-500">
+                    As {internalSalons.length} conta(s) de teste internas estão separadas e não
+                    entram nestas métricas. Quando o primeiro estúdio criar uma conta, ele
+                    aparece aqui e o aviso chega no seu celular.
+                  </p>
                 </div>
               )}
 
@@ -845,7 +1074,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                       variant="outline"
                       className="h-auto rounded-full border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-semibold text-zinc-600"
                     >
-                      {salons.length} no total
+                      {realSalons.length} cliente(s) real(is)
                     </Badge>
                   </div>
 
@@ -889,13 +1118,13 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                     <div>
                       <h2 className="text-sm font-bold text-zinc-900">Resumo por plano</h2>
                       <p className="mt-0.5 text-xs text-zinc-500">
-                        Distribuição e receita potencial.
+                        Pagantes reais por plano e receita de cada plano.
                       </p>
                     </div>
                     <TrendingUp className="h-4 w-4 text-purple-600" />
                   </div>
                   <ul className="divide-y divide-zinc-100">
-                    {stats.byPlan.map((row) => (
+                    {stats.payingByPlan.map((row) => (
                       <li key={row.plan} className="px-5 py-3.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <Badge
@@ -914,7 +1143,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                           </span>
                         </div>
                         <p className="mt-1.5 text-xs text-zinc-500">
-                          {row.count} salão(ões) ·{' '}
+                          {row.count} pagante(s) ·{' '}
                           {PLAN_PRICES[row.plan] === null
                             ? 'valor sob consulta'
                             : `${formatBRL(PLAN_PRICES[row.plan] as number)}/mês cada`}
@@ -935,7 +1164,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                     Salões
                   </h1>
                   <p className="mt-1 text-sm text-zinc-600">
-                    Gerencie as assinaturas, planos e acessos de cada estúdio.
+                    Clientes reais separados das contas de teste internas. Acompanhe o teste,
+                    chame no WhatsApp e gerencie planos e acessos.
                   </p>
                 </div>
                 <Button
@@ -960,27 +1190,210 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
               )}
 
               <Card className="mt-6 gap-0 overflow-hidden rounded-2xl border border-zinc-200 bg-white p-0 ring-0 shadow-sm">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 px-5 py-4">
-                  <div className="relative w-full sm:max-w-sm">
-                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-                    <Input
-                      type="search"
-                      value={query}
-                      onChange={(event) => setQuery(event.target.value)}
-                      placeholder="Buscar por nome ou e-mail"
-                      aria-label="Buscar salões por nome ou e-mail"
-                      className="h-9 rounded-xl border-zinc-300 bg-white pl-9 text-sm"
-                    />
-                  </div>
-                  <Badge
-                    variant="outline"
-                    className="h-auto rounded-full border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-semibold text-zinc-600"
+                <div className="space-y-3 border-b border-zinc-100 px-5 py-4">
+                  <div
+                    className="grid grid-cols-3 gap-1 rounded-xl bg-zinc-100 p-1"
+                    role="tablist"
+                    aria-label="Separar clientes reais e testes internos"
                   >
-                    {filteredSalons.length} de {salons.length} salão(ões)
-                  </Badge>
+                    {AUDIENCE_OPTIONS.map((option) => {
+                      const count =
+                        option.id === 'reais'
+                          ? realSalons.length
+                          : option.id === 'internos'
+                            ? internalSalons.length
+                            : salons.length;
+                      const active = audienceFilter === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setAudienceFilter(option.id)}
+                          className={cn(
+                            'rounded-lg px-2 py-2 text-xs font-semibold transition-colors sm:text-sm',
+                            active
+                              ? 'bg-white text-purple-800 shadow-sm'
+                              : 'text-zinc-600 hover:text-zinc-900'
+                          )}
+                        >
+                          {option.label} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative w-full sm:max-w-sm sm:flex-1">
+                      <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                      <Input
+                        type="search"
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        placeholder="Buscar por nome, e-mail ou telefone"
+                        aria-label="Buscar salões por nome, e-mail ou telefone"
+                        className="h-9 rounded-xl border-zinc-300 bg-white pl-9 text-sm"
+                      />
+                    </div>
+                    <select
+                      value={statusFilter}
+                      onChange={(event) =>
+                        setStatusFilter(event.target.value as SalonStatusFilter)
+                      }
+                      aria-label="Filtrar por status"
+                      className="h-9 flex-1 rounded-xl border border-zinc-300 bg-white px-2 text-sm font-medium text-zinc-700 sm:flex-none"
+                    >
+                      {STATUS_FILTER_OPTIONS.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={salonSort}
+                      onChange={(event) => setSalonSort(event.target.value as SalonSort)}
+                      aria-label="Ordenar salões"
+                      className="h-9 flex-1 rounded-xl border border-zinc-300 bg-white px-2 text-sm font-medium text-zinc-700 sm:flex-none"
+                    >
+                      {SORT_OPTIONS.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          Ordenar: {option.label}
+                        </option>
+                      ))}
+                    </select>
+                    <Badge
+                      variant="outline"
+                      className="h-auto rounded-full border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-semibold text-zinc-600"
+                    >
+                      {filteredSalons.length} exibido(s)
+                    </Badge>
+                  </div>
                 </div>
 
-                <div className="overflow-x-auto">
+                {/* Cartões no celular: mesma lista, sem tabela apertada */}
+                <div className="divide-y divide-zinc-100 md:hidden">
+                  {loading &&
+                    [0, 1, 2].map((index) => (
+                      <div key={`card-skeleton-${index}`} className="px-5 py-4">
+                        <div className="h-20 animate-pulse rounded-lg bg-zinc-100" />
+                      </div>
+                    ))}
+                  {!loading &&
+                    filteredSalons.map((salon) => {
+                      const internal = isInternalTestSalon(salon, internalOverrides);
+                      const urgency = trialUrgency(salon, now);
+                      const whatsappLink = whatsappFollowUpLink(salon, now);
+                      return (
+                        <article key={salon.id} className="px-5 py-4">
+                          <div className="flex items-start gap-3">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-purple-50 text-[11px] font-bold text-purple-700 ring-1 ring-purple-100">
+                              {initials(salon.nome)}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="flex flex-wrap items-center gap-1.5 font-semibold text-zinc-900">
+                                <span>{salon.nome}</span>
+                                {internal && (
+                                  <Badge
+                                    variant="outline"
+                                    className="h-auto rounded-full border-zinc-300 bg-zinc-100 px-2 py-0 text-[10px] font-semibold text-zinc-600"
+                                  >
+                                    Teste interno
+                                  </Badge>
+                                )}
+                              </p>
+                              <p className="mt-0.5 truncate text-xs text-zinc-500">
+                                {salon.email ?? 'sem e-mail'}
+                                {salon.phone ? ` · ${salon.phone}` : ''}
+                              </p>
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                <Badge
+                                  variant="outline"
+                                  className={cn(
+                                    'h-auto rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
+                                    PLAN_STYLES[salon.plan]
+                                  )}
+                                >
+                                  {PLAN_LABELS[salon.plan]}
+                                </Badge>
+                                <Badge
+                                  variant="outline"
+                                  className={cn(
+                                    'h-auto rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
+                                    STATUS_STYLES[salon.status]
+                                  )}
+                                >
+                                  {STATUS_LABELS[salon.status]}
+                                </Badge>
+                                {urgency && (
+                                  <Badge
+                                    variant="outline"
+                                    className={cn(
+                                      'h-auto rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
+                                      URGENCY_STYLES[urgency.kind]
+                                    )}
+                                  >
+                                    {urgency.label}
+                                  </Badge>
+                                )}
+                              </div>
+                              <div className="mt-3 grid grid-cols-2 gap-2">
+                                {whatsappLink ? (
+                                  <Button
+                                    asChild
+                                    size="sm"
+                                    className="h-9 rounded-lg bg-emerald-600 text-xs font-semibold text-white hover:bg-emerald-700"
+                                  >
+                                    <a href={whatsappLink} target="_blank" rel="noopener noreferrer">
+                                      <MessageCircle className="mr-1.5 h-3.5 w-3.5" />
+                                      WhatsApp
+                                    </a>
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled
+                                    className="h-9 rounded-lg border-zinc-200 bg-white text-xs font-semibold text-zinc-400"
+                                  >
+                                    <MessageCircle className="mr-1.5 h-3.5 w-3.5" />
+                                    Sem WhatsApp
+                                  </Button>
+                                )}
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-9 rounded-lg border-zinc-300 bg-white text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                                  onClick={() => void handleImpersonate(salon)}
+                                  disabled={isBusy}
+                                >
+                                  <Eye className="mr-1.5 h-3.5 w-3.5" />
+                                  Entrar como
+                                </Button>
+                              </div>
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  {!loading && filteredSalons.length === 0 && (
+                    <div className="px-5 py-12 text-center">
+                      <Store className="mx-auto h-8 w-8 text-purple-500" />
+                      <p className="mt-3 text-sm font-semibold text-zinc-900">
+                        {audienceFilter === 'reais' && realSalons.length === 0
+                          ? 'Nenhum cliente real ainda'
+                          : 'Nenhum salão neste filtro'}
+                      </p>
+                      <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-zinc-500">
+                        {audienceFilter === 'reais' && realSalons.length === 0
+                          ? `As ${internalSalons.length} conta(s) de teste internas estão na aba "Testes internos".`
+                          : 'Ajuste a busca, o status ou a aba acima.'}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="hidden overflow-x-auto md:block">
                   <table className="w-full min-w-[860px] text-left text-sm">
                     <thead className="bg-zinc-50/80 text-[11px] uppercase tracking-wide text-zinc-500">
                       <tr>
@@ -1020,6 +1433,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                           const busyPlan = acting?.id === salon.id && acting.action === 'plan';
                           const busyReset = acting?.id === salon.id && acting.action === 'reset';
                           const suspended = salon.status === 'inativo';
+                          const internal = isInternalTestSalon(salon, internalOverrides);
+                          const urgency = trialUrgency(salon, now);
+                          const whatsappLink = whatsappFollowUpLink(salon, now);
 
                           return (
                             <tr key={salon.id} className="transition-colors hover:bg-zinc-50/70">
@@ -1029,8 +1445,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                                     {initials(salon.nome)}
                                   </div>
                                   <div className="min-w-0">
-                                    <p className="truncate font-semibold text-zinc-900">
-                                      {salon.nome}
+                                    <p className="flex flex-wrap items-center gap-1.5 font-semibold text-zinc-900">
+                                      <span className="truncate">{salon.nome}</span>
+                                      {internal && (
+                                        <Badge
+                                          variant="outline"
+                                          className="h-auto rounded-full border-zinc-300 bg-zinc-100 px-2 py-0 text-[10px] font-semibold text-zinc-600"
+                                        >
+                                          Teste interno
+                                        </Badge>
+                                      )}
                                     </p>
                                     {salon.phone && (
                                       <p className="truncate text-xs text-zinc-500">{salon.phone}</p>
@@ -1060,6 +1484,17 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                                 >
                                   {STATUS_LABELS[salon.status]}
                                 </Badge>
+                                {urgency && (
+                                  <Badge
+                                    variant="outline"
+                                    className={cn(
+                                      'mt-1.5 h-auto rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                                      URGENCY_STYLES[urgency.kind]
+                                    )}
+                                  >
+                                    {urgency.label}
+                                  </Badge>
+                                )}
                                 {salon.status === 'trial' && salon.trialEndsAt && (
                                   <p className="mt-1 text-[11px] text-zinc-500">
                                     até{' '}
@@ -1070,7 +1505,35 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                                 )}
                               </td>
                               <td className="px-5 py-4">
-                                <div className="flex items-center justify-end gap-2">
+                                <div className="flex flex-wrap items-center justify-end gap-2">
+                                  {whatsappLink ? (
+                                    <Button
+                                      asChild
+                                      size="sm"
+                                      className="h-8 rounded-lg bg-emerald-600 text-xs font-semibold text-white hover:bg-emerald-700"
+                                    >
+                                      <a
+                                        href={whatsappLink}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        title={`Chamar ${salon.nome} no WhatsApp com mensagem pronta`}
+                                      >
+                                        <MessageCircle className="mr-1.5 h-3.5 w-3.5" />
+                                        WhatsApp
+                                      </a>
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      disabled
+                                      className="h-8 rounded-lg border-zinc-200 bg-white text-xs font-semibold text-zinc-400"
+                                      title="Sem telefone/WhatsApp cadastrado"
+                                    >
+                                      <MessageCircle className="mr-1.5 h-3.5 w-3.5" />
+                                      Sem WhatsApp
+                                    </Button>
+                                  )}
                                   <Button
                                     variant="outline"
                                     size="sm"
@@ -1133,6 +1596,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                                       >
                                         <Pencil />
                                         Editar Salão
+                                      </DropdownMenuItem>
+
+                                      <DropdownMenuItem
+                                        onSelect={() => toggleInternalMark(salon)}
+                                        disabled={isBusy}
+                                      >
+                                        <FlaskConical />
+                                        {internal
+                                          ? 'Marcar como cliente real'
+                                          : 'Marcar como teste interno'}
                                       </DropdownMenuItem>
 
                                       <DropdownMenuSeparator />
@@ -1206,16 +1679,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                               <p className="mt-3 text-sm font-semibold text-zinc-900">
                                 {loadError
                                   ? 'Salões indisponíveis'
-                                  : query
-                                    ? 'Nenhum salão encontrado'
-                                    : 'Nenhum salão cadastrado'}
+                                  : audienceFilter === 'reais' && realSalons.length === 0
+                                    ? 'Nenhum cliente real ainda'
+                                    : 'Nenhum salão neste filtro'}
                               </p>
                               <p className="mt-1 max-w-sm text-xs leading-relaxed text-zinc-500">
                                 {loadError
                                   ? 'Aplique a migração de superadmin no Supabase e recarregue esta página.'
-                                  : query
-                                    ? 'Ajuste a busca por nome ou e-mail.'
-                                    : 'Quando o primeiro estúdio criar uma conta, ele aparece aqui.'}
+                                  : audienceFilter === 'reais' && realSalons.length === 0
+                                    ? `As ${internalSalons.length} conta(s) de teste internas estão na aba "Testes internos". Quando o primeiro estúdio real criar uma conta, ele aparece aqui.`
+                                    : 'Ajuste a busca, o status ou a aba acima.'}
                               </p>
                             </div>
                           </td>
