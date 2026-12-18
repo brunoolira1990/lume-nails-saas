@@ -52,6 +52,8 @@ export function mapAppointmentFromDb(r: any): Appointment {
   return {
     id: r.id,
     salonId: r.salon_id || r.salonId || '',
+    unitId: r.unidade_id || r.unit_id || r.unitId || undefined,
+    professionalId: r.profissional_id || r.professional_id || r.professionalId || undefined,
     clientId: r.clientid || r.clientId || r.cliente_id || '',
     clientName:
       r.clientname || r.clientName || r.nome_cliente || r.cliente_nome || '',
@@ -96,6 +98,12 @@ export function mapAppointmentToDb(
   return {
     id: a.id,
     salon_id: salonId || a.salonId || null,
+    unidade_id: a.unitId && UUID_PATTERN.test(a.unitId) ? a.unitId : null,
+    unit_id: a.unitId && UUID_PATTERN.test(a.unitId) ? a.unitId : null,
+    profissional_id:
+      a.professionalId && UUID_PATTERN.test(a.professionalId)
+        ? a.professionalId
+        : null,
     clientid: a.clientId,
     cliente_id: UUID_PATTERN.test(a.clientId || '') ? a.clientId : null,
     clientname: a.clientName,

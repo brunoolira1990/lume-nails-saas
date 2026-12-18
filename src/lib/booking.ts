@@ -54,3 +54,53 @@ export function isSlotBooked(
       overlaps(time, durationMinutes, appointment.time, appointment.durationMinutes)
   );
 }
+
+// ---------------------------------------------------------------------------
+// Conflito POR PROFISSIONAL (função Unidades + Profissionais, Premium+)
+//
+// Com equipe, a trava deixa de ser do salão inteiro: duas clientes podem
+// ocupar o mesmo horário com profissionais diferentes. Um atendimento SEM
+// profissional definida (legado, de antes da função) bloqueia todas —
+// é a leitura conservadora até a migração atribuir a profissional padrão.
+// ---------------------------------------------------------------------------
+
+export type ProfessionalBusySlot = Pick<
+  Appointment,
+  'date' | 'time' | 'durationMinutes' | 'status'
+> & { professionalId?: string | null };
+
+/** A profissional está ocupada nesse horário (sobreposição com a agenda dela)? */
+export function isSlotBookedForProfessional(
+  appointments: ProfessionalBusySlot[],
+  date: string,
+  time: string,
+  durationMinutes: number,
+  professionalId: string
+): boolean {
+  return appointments.some(
+    (appointment) =>
+      appointment.date === date &&
+      appointment.status !== 'cancelado' &&
+      // Sem profissional definida = bloqueia qualquer uma (legado).
+      (!appointment.professionalId || appointment.professionalId === professionalId) &&
+      overlaps(time, durationMinutes, appointment.time, appointment.durationMinutes)
+  );
+}
+
+/**
+ * "Sem preferência": o horário serve se PELO MENOS UMA das profissionais
+ * candidatas estiver livre nele.
+ */
+export function isSlotFreeForAnyProfessional(
+  appointments: ProfessionalBusySlot[],
+  date: string,
+  time: string,
+  durationMinutes: number,
+  professionalIds: string[]
+): boolean {
+  if (professionalIds.length === 0) return false;
+  return professionalIds.some(
+    (professionalId) =>
+      !isSlotBookedForProfessional(appointments, date, time, durationMinutes, professionalId)
+  );
+}

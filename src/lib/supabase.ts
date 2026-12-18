@@ -5,11 +5,19 @@ import {
   ServiceItem,
   Transaction,
   PolishItem,
+  Profissional,
   Salon,
   SalonPlan,
+  SalonUnit,
   WorkingHours,
   ReminderConfig,
 } from '../types';
+import {
+  mapProfessionalFromDb,
+  mapProfessionalToDb,
+  mapUnitFromDb,
+  mapUnitToDb,
+} from './units';
 import { GoogleBusinessConfig } from '../utils/googleBusiness';
 import {
   SALON_ADDRESS_KEYS,
@@ -348,6 +356,9 @@ export async function fetchPublicSalonBrandingBySlug(
 export interface PublicBusySlot {
   time: string;
   durationMinutes: number;
+  /** Profissional do atendimento (Premium+); null = sem profissional (legado). */
+  professionalId?: string | null;
+  unitId?: string | null;
 }
 
 /** Linha da RPC pública -> serviço do portal (aceita grafia pt e en). */
@@ -419,6 +430,8 @@ export async function fetchPublicBusySlots(
         durationMinutes: Number(
           readDbValue(row, ['duration_minutes', 'durationminutes', 'duracao']) ?? 60
         ),
+        professionalId: readDbString(row, ['professional_id', 'profissional_id']) ?? null,
+        unitId: readDbString(row, ['unit_id', 'unidade_id']) ?? null,
       }))
       .filter((slot) => slot.time);
   } catch (error) {
@@ -435,6 +448,13 @@ export interface PublicBookingInput {
   date: string;
   time: string;
   notes: string;
+  /**
+   * Unidade/profissional escolhidas no link (Premium+). Só são enviadas
+   * quando o estúdio tem a função de equipe: a RPC com esses parâmetros
+   * é a sobrecarga nova da migração 20261218000001.
+   */
+  unitId?: string | null;
+  professionalId?: string | null;
 }
 
 export interface PublicBookingResult {
@@ -450,7 +470,7 @@ export async function publicBookAppointment(
   if (!supabase) {
     return { appointmentId: null, totalPrice: null, durationMinutes: null, error: 'Supabase não inicializado' };
   }
-  const { data, error } = await supabase.rpc('public_book_appointment', {
+  const args: Record<string, unknown> = {
     p_slug: input.salonSlug.trim(),
     p_client_name: input.clientName.trim(),
     p_client_phone: input.clientPhone.trim(),
@@ -458,7 +478,14 @@ export async function publicBookAppointment(
     p_date: input.date,
     p_time: input.time,
     p_notes: input.notes.trim(),
-  });
+  };
+  // Equipe (Premium+): com unidade ou profissional, chama a sobrecarga
+  // nova da RPC (9 argumentos). Sem equipe, mantém a chamada original.
+  if (input.unitId || input.professionalId) {
+    args.p_unit_id = input.unitId ?? null;
+    args.p_professional_id = input.professionalId ?? null;
+  }
+  const { data, error } = await supabase.rpc('public_book_appointment', args);
   if (error) {
     return { appointmentId: null, totalPrice: null, durationMinutes: null, error: error.message };
   }
@@ -542,6 +569,80 @@ export async function fetchPublicSalonPlan(
 // ---------------------------------------------------------------------------
 // Meus Horários + cancelamento online (telefone exato, mínimo 2h)
 // ---------------------------------------------------------------------------
+export interface PublicSalonTeam {
+  units: SalonUnit[];
+  professionals: Profissional[];
+}
+
+/**
+ * Equipe pública do estúdio (unidades + profissionais ativas) para o link
+ * da cliente montar as escolhas de unidade/profissional. RPC devolve
+ * vazio quando o plano não tem a função (Básico/Pro) ou quando a
+ * migração 20261218000001 ainda não foi aplicada — nos dois casos o
+ * portal segue o fluxo de sempre, sem as escolhas de equipe.
+ */
+export async function fetchPublicSalonTeam(
+  salonSlug: string
+): Promise<PublicSalonTeam | null> {
+  if (!supabase) return null;
+  const slug = salonSlug.trim();
+  if (!slug) return null;
+  try {
+    const { data, error } = await supabase.rpc('public_salon_team', {
+      p_slug: slug,
+    });
+    if (error) {
+      console.warn(`Aviso: equipe pública indisponível (${error.message}).`);
+      return null;
+    }
+    if (!Array.isArray(data)) return null;
+    const unitsById = new Map<string, SalonUnit>();
+    const professionals: Profissional[] = [];
+    for (const row of data as DbRow[]) {
+      const unitId = readDbString(row, ['unit_id', 'unidade_id']);
+      if (unitId && !unitsById.has(unitId)) {
+        unitsById.set(unitId, {
+          id: unitId,
+          name: readDbString(row, ['unit_name', 'unidade_nome']) ?? '',
+          address: readDbString(row, ['unit_address', 'unidade_endereco']),
+          active: true,
+          isDefault: Boolean(readDbValue(row, ['unit_is_default', 'unidade_padrao'])),
+        });
+      }
+      const professionalId = readDbString(row, ['professional_id', 'profissional_id']);
+      if (professionalId) {
+        professionals.push({
+          id: professionalId,
+          salonId: '',
+          unitId: unitId ?? undefined,
+          name: readDbString(row, ['professional_name', 'profissional_nome']) ?? '',
+          photoUrl: readDbString(row, ['professional_photo_url', 'profissional_foto_url']),
+          serviceIds: Array.isArray(row.professional_service_ids)
+            ? (row.professional_service_ids as unknown[]).filter(
+                (item): item is string => typeof item === 'string'
+              )
+            : Array.isArray(row.service_ids)
+              ? (row.service_ids as unknown[]).filter(
+                  (item): item is string => typeof item === 'string'
+                )
+              : [],
+          active: true,
+          isDefault: Boolean(
+            readDbValue(row, ['professional_is_default', 'profissional_padrao'])
+          ),
+        });
+      }
+    }
+    return {
+      units: [...unitsById.values()].filter((unit) => unit.name),
+      professionals: professionals.filter((professional) => professional.name),
+    };
+  } catch (error) {
+    console.warn('Aviso: falha ao carregar equipe pública.', error);
+    return null;
+  }
+}
+
 export interface MyAppointment {
   id: string;
   serviceNames: string[];
@@ -1059,8 +1160,21 @@ export const db = {
     try {
       const payload = mapAppointmentToDb(apt, currentSalonId);
       const { error } = await supabase.from('agendamentos').upsert(payload);
-      if (error) throw error;
-      return true;
+      if (!error) return true;
+      console.warn('Supabase saveAppointment error:', error.message);
+      // Banco ainda sem as colunas de equipe (migração 20261218000001
+      // pendente): grava sem unidade/profissional, como sempre foi.
+      const { unidade_id, unit_id, profissional_id, ...legacyPayload } = payload;
+      void unidade_id;
+      void unit_id;
+      void profissional_id;
+      const { error: retryError } = await supabase
+        .from('agendamentos')
+        .upsert(legacyPayload);
+      if (retryError) {
+        console.warn('Supabase saveAppointment retry error:', retryError.message);
+      }
+      return !retryError;
     } catch (err) {
       console.warn('Supabase saveAppointment error:', err);
       return false;
@@ -1183,6 +1297,106 @@ export const db = {
       return !error;
     } catch (err) {
       console.warn('Supabase deleteService error:', err);
+      return false;
+    }
+  },
+
+  // ---------- Unidades (Premium+) ----------
+  async fetchUnits(salonIdOverride?: string | null): Promise<SalonUnit[] | null> {
+    if (!supabase) return null;
+    try {
+      let query = supabase
+        .from('unidades')
+        .select('*')
+        .order('created_at', { ascending: true });
+      query = withSalonFilter(query, resolveSalonFilter(salonIdOverride));
+      const { data, error } = await query;
+      if (error) {
+        console.warn('Supabase fetchUnits error:', error.message);
+        return null;
+      }
+      return (data || [])
+        .map((row) => mapUnitFromDb(row as DbRow))
+        .filter((unit) => unit.id && unit.name);
+    } catch (err) {
+      console.warn('Supabase error:', err);
+      return null;
+    }
+  },
+
+  async saveUnit(unit: SalonUnit): Promise<boolean> {
+    if (!supabase) return false;
+    try {
+      const payload = mapUnitToDb(unit, currentSalonId);
+      const { error } = await supabase.from('unidades').upsert(payload);
+      if (error) throw error;
+      return true;
+    } catch (err) {
+      console.warn('Supabase saveUnit error:', err);
+      return false;
+    }
+  },
+
+  async deleteUnit(id: string): Promise<boolean> {
+    if (!supabase) return false;
+    try {
+      let query = supabase.from('unidades').delete().eq('id', id);
+      query = withSalonFilter(query, currentSalonId);
+      const { error } = await query;
+      return !error;
+    } catch (err) {
+      console.warn('Supabase deleteUnit error:', err);
+      return false;
+    }
+  },
+
+  // ---------- Profissionais (Premium+) ----------
+  async fetchProfessionals(
+    salonIdOverride?: string | null
+  ): Promise<Profissional[] | null> {
+    if (!supabase) return null;
+    try {
+      let query = supabase
+        .from('profissionais')
+        .select('*')
+        .order('created_at', { ascending: true });
+      query = withSalonFilter(query, resolveSalonFilter(salonIdOverride));
+      const { data, error } = await query;
+      if (error) {
+        console.warn('Supabase fetchProfessionals error:', error.message);
+        return null;
+      }
+      return (data || [])
+        .map((row) => mapProfessionalFromDb(row as DbRow))
+        .filter((professional) => professional.id && professional.name);
+    } catch (err) {
+      console.warn('Supabase error:', err);
+      return null;
+    }
+  },
+
+  async saveProfessional(professional: Profissional): Promise<boolean> {
+    if (!supabase) return false;
+    try {
+      const payload = mapProfessionalToDb(professional, currentSalonId);
+      const { error } = await supabase.from('profissionais').upsert(payload);
+      if (error) throw error;
+      return true;
+    } catch (err) {
+      console.warn('Supabase saveProfessional error:', err);
+      return false;
+    }
+  },
+
+  async deleteProfessional(id: string): Promise<boolean> {
+    if (!supabase) return false;
+    try {
+      let query = supabase.from('profissionais').delete().eq('id', id);
+      query = withSalonFilter(query, currentSalonId);
+      const { error } = await query;
+      return !error;
+    } catch (err) {
+      console.warn('Supabase deleteProfessional error:', err);
       return false;
     }
   },

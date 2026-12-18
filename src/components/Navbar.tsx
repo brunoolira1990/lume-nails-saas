@@ -18,10 +18,11 @@ import {
   Lock,
   Bell,
   Gift,
+  Building2,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 
-export type TabType = 'agenda' | 'clientes' | 'servicos' | 'horarios' | 'lembretes' | 'financeiro' | 'estudio' | 'google' | 'indicacao';
+export type TabType = 'agenda' | 'clientes' | 'servicos' | 'horarios' | 'lembretes' | 'financeiro' | 'estudio' | 'google' | 'indicacao' | 'equipe';
 
 interface NavbarProps {
   currentTab: TabType;
@@ -75,6 +76,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     { id: 'clientes' as TabType, label: 'Clientes & Ficha', icon: Users },
     { id: 'servicos' as TabType, label: 'Serviços & Preços', icon: Sparkles },
+    { id: 'equipe' as TabType, label: 'Equipe & Unidades', icon: Building2 },
     { id: 'horarios' as TabType, label: 'Horários', icon: Clock },
     {
       id: 'lembretes' as TabType,

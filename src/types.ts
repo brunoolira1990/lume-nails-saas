@@ -82,13 +82,41 @@ export interface ReminderConfig {
   template: string;
 }
 
+/**
+ * Unidade do salão (tabela `unidades`). Função Unidades + Profissionais,
+ * dos planos Premium/Personalizado: um salão pode ter várias unidades,
+ * cada uma com a sua equipe. Toda conta tem uma unidade padrão (a
+ * original), criada na migração/conta nova. Ver `src/lib/units.ts`.
+ */
+export interface SalonUnit {
+  id: string;
+  salonId?: string;
+  name: string;
+  address?: string;
+  active: boolean;
+  /** Unidade original do salão (não pode ser excluída). */
+  isDefault?: boolean;
+  createdAt?: string;
+}
+
 export interface Profissional {
   id: string;
   salonId: string;
+  /** Unidade a que a profissional pertence (uma só). */
+  unitId?: string;
   name: string;
   email?: string;
   phone?: string;
+  /** URL da foto (opcional). */
+  photoUrl?: string;
+  /**
+   * Serviços que ela realiza (ids de `servicos`). Lista vazia = atende
+   * todos os serviços do salão.
+   */
+  serviceIds?: string[];
   active?: boolean;
+  /** A dona do salão (não pode ser excluída). */
+  isDefault?: boolean;
   createdAt?: string;
 }
 
@@ -134,6 +162,10 @@ export interface ServiceItem {
 export interface Appointment {
   id: string;
   salonId?: string;
+  /** Unidade do atendimento (Premium+); ausente = unidade padrão. */
+  unitId?: string;
+  /** Profissional do atendimento (Premium+); ausente = profissional padrão. */
+  professionalId?: string;
   clientId: string;
   clientName: string;
   clientPhone: string;

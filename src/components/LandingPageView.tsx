@@ -170,6 +170,7 @@ const PLANS: LandingPlan[] = [
       'Google e avaliações do estúdio',
       'Simulador de unhas — diferencial para manicures',
       'Lembrete automático via WhatsApp oficial',
+      'Várias unidades e equipe: cada profissional com sua agenda',
       'Suporte prioritário no WhatsApp',
       'Acompanhamento de implantação',
     ],
@@ -182,6 +183,7 @@ const PLANS: LandingPlan[] = [
     description: 'Sob medida para o seu estúdio e a sua área',
     features: [
       'Tudo do plano Premium',
+      'Várias unidades e equipe: cada profissional com sua agenda',
       'Adaptado às funções da sua área',
       'Fluxos próprios do seu atendimento',
       'Implantação acompanhada de perto',

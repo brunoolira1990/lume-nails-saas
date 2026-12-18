@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { newId } from '../lib/ids';
 import { X, Calendar, Clock, DollarSign, User, Plus, Sparkles, Check, Phone } from 'lucide-react';
-import { Appointment, Client, ServiceItem, PaymentMethod, AppointmentStatus } from '../types';
+import { Appointment, Client, ServiceItem, PaymentMethod, AppointmentStatus, Profissional, SalonUnit } from '../types';
 import { formatCurrency } from '../utils/formatters';
+import { defaultProfessional, defaultUnit, professionalsOfUnit } from '../lib/units';
 
 interface AppointmentModalProps {
   isOpen: boolean;
@@ -11,6 +12,9 @@ interface AppointmentModalProps {
   appointmentToEdit?: Appointment | null;
   clients: Client[];
   services: ServiceItem[];
+  /** Unidades & Profissionais (Premium+); ausente = função desligada. */
+  units?: SalonUnit[];
+  professionals?: Profissional[];
   defaultDate?: string;
 }
 
@@ -21,9 +25,15 @@ export const AppointmentModal: React.FC<AppointmentModalProps> = ({
   appointmentToEdit,
   clients,
   services,
+  units,
+  professionals,
   defaultDate,
 }) => {
   if (!isOpen) return null;
+
+  const showTeam = Boolean(units && units.length > 0 && professionals && professionals.length > 0);
+  const teamUnits = units ?? [];
+  const teamProfessionals = professionals ?? [];
 
   const todayStr = new Date().toISOString().split('T')[0];
 
@@ -33,6 +43,15 @@ export const AppointmentModal: React.FC<AppointmentModalProps> = ({
   );
   const [newClientName, setNewClientName] = useState('');
   const [newClientPhone, setNewClientPhone] = useState('');
+
+  const [selectedUnitId, setSelectedUnitId] = useState<string>(
+    appointmentToEdit?.unitId || defaultUnit(teamUnits)?.id || ''
+  );
+  const [selectedProfessionalId, setSelectedProfessionalId] = useState<string>(
+    appointmentToEdit?.professionalId ||
+      defaultProfessional(teamProfessionals, appointmentToEdit?.unitId || defaultUnit(teamUnits)?.id)?.id ||
+      ''
+  );
 
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>(
     appointmentToEdit?.serviceIds || [services[0]?.id || '']
@@ -100,6 +119,10 @@ export const AppointmentModal: React.FC<AppointmentModalProps> = ({
 
     const updatedAppointment: Appointment = {
       id: appointmentToEdit?.id || newId(),
+      unitId: showTeam ? selectedUnitId || undefined : appointmentToEdit?.unitId,
+      professionalId: showTeam
+        ? selectedProfessionalId || undefined
+        : appointmentToEdit?.professionalId,
       clientId,
       clientName,
       clientPhone,
@@ -194,6 +217,58 @@ export const AppointmentModal: React.FC<AppointmentModalProps> = ({
               </select>
             )}
           </div>
+
+          {/* Unidade & Profissional (Premium+) */}
+          {showTeam && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">Unidade</label>
+                <select
+                  value={selectedUnitId}
+                  onChange={(e) => {
+                    const nextUnitId = e.target.value;
+                    setSelectedUnitId(nextUnitId);
+                    const inUnit = professionalsOfUnit(teamProfessionals, nextUnitId).filter(
+                      (p) => p.unitId === nextUnitId || !p.unitId
+                    );
+                    if (!inUnit.some((p) => p.id === selectedProfessionalId)) {
+                      setSelectedProfessionalId(
+                        defaultProfessional(teamProfessionals, nextUnitId)?.id ??
+                          inUnit[0]?.id ??
+                          ''
+                      );
+                    }
+                  }}
+                  className="w-full bg-stone-50 border border-stone-300 rounded-lg px-3 py-2 text-sm text-stone-800 focus:ring-2 focus:ring-[#C4B5FD] focus:outline-hidden"
+                >
+                  {teamUnits.map((unit) => (
+                    <option key={unit.id} value={unit.id}>
+                      {unit.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">
+                  Profissional
+                </label>
+                <select
+                  value={selectedProfessionalId}
+                  onChange={(e) => setSelectedProfessionalId(e.target.value)}
+                  className="w-full bg-stone-50 border border-stone-300 rounded-lg px-3 py-2 text-sm text-stone-800 focus:ring-2 focus:ring-[#C4B5FD] focus:outline-hidden"
+                >
+                  {teamProfessionals
+                    .filter((p) => !p.unitId || p.unitId === selectedUnitId)
+                    .map((professional) => (
+                      <option key={professional.id} value={professional.id}>
+                        {professional.name}
+                        {professional.isDefault ? ' (dona)' : ''}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+          )}
 
           {/* Service Selection (Multi-select) */}
           <div>

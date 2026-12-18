@@ -16,13 +16,22 @@ import {
   ChevronRight,
   MessageCircle,
 } from 'lucide-react';
-import { Appointment, Client, ServiceItem, AppointmentStatus } from '../types';
+import { Appointment, Client, ServiceItem, AppointmentStatus, Profissional, SalonUnit } from '../types';
 import { formatCurrency, formatDateBR, formatDayOfWeek, getWhatsAppUrl } from '../utils/formatters';
+import {
+  defaultProfessional,
+  defaultUnit,
+  professionalNameById,
+  unitNameById,
+} from '../lib/units';
 
 interface AppointmentsViewProps {
   appointments: Appointment[];
   clients: Client[];
   services: ServiceItem[];
+  /** Unidades & Profissionais (Premium+); vazio = função desligada. */
+  units?: SalonUnit[];
+  professionals?: Profissional[];
   onNewAppointment: (date?: string) => void;
   onEditAppointment: (appointment: Appointment) => void;
   onDeleteAppointment: (id: string) => void;
@@ -34,6 +43,8 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   appointments,
   clients,
   services,
+  units = [],
+  professionals = [],
   onNewAppointment,
   onEditAppointment,
   onDeleteAppointment,
@@ -43,13 +54,34 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   const todayStr = new Date().toISOString().split('T')[0];
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [statusFilter, setStatusFilter] = useState<string>('todos');
+  const [unitFilter, setUnitFilter] = useState<string>('todas');
+  const [professionalFilter, setProfessionalFilter] = useState<string>('todas');
+
+  const showTeam = units.length > 0 && professionals.length > 0;
+  const fallbackUnitId = defaultUnit(units)?.id;
+  const fallbackProfessionalId = defaultProfessional(professionals)?.id;
+  // Agendamento antigo (sem unidade/profissional gravadas) conta como
+  // sendo da unidade/profissional padrão.
+  const effectiveUnitId = (apt: Appointment) => apt.unitId ?? fallbackUnitId;
+  const effectiveProfessionalId = (apt: Appointment) =>
+    apt.professionalId ?? fallbackProfessionalId;
+  const professionalsInFilterUnit =
+    unitFilter === 'todas'
+      ? professionals
+      : professionals.filter((p) => p.unitId === unitFilter);
 
   // Filter appointments for the selected date
   const filteredAppointments = appointments
     .filter((apt) => {
       const matchDate = apt.date === selectedDate;
       const matchStatus = statusFilter === 'todos' || apt.status === statusFilter;
-      return matchDate && matchStatus;
+      const matchUnit =
+        !showTeam || unitFilter === 'todas' || effectiveUnitId(apt) === unitFilter;
+      const matchProfessional =
+        !showTeam ||
+        professionalFilter === 'todas' ||
+        effectiveProfessionalId(apt) === professionalFilter;
+      return matchDate && matchStatus && matchUnit && matchProfessional;
     })
     .sort((a, b) => a.time.localeCompare(b.time));
 
@@ -243,6 +275,41 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
         </button>
       </div>
 
+      {/* Filtros de equipe (Premium+): visão geral ou por unidade/profissional */}
+      {showTeam && (
+        <div className="flex items-center flex-wrap gap-2">
+          <select
+            value={unitFilter}
+            onChange={(e) => {
+              setUnitFilter(e.target.value);
+              setProfessionalFilter('todas');
+            }}
+            className="bg-white border border-stone-200 rounded-xl px-3 py-1.5 text-xs text-stone-700 font-medium focus:ring-2 focus:ring-[#C4B5FD] focus:outline-hidden"
+            aria-label="Filtrar por unidade"
+          >
+            <option value="todas">Todas as unidades</option>
+            {units.map((unit) => (
+              <option key={unit.id} value={unit.id}>
+                Unidade {unit.name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={professionalFilter}
+            onChange={(e) => setProfessionalFilter(e.target.value)}
+            className="bg-white border border-stone-200 rounded-xl px-3 py-1.5 text-xs text-stone-700 font-medium focus:ring-2 focus:ring-[#C4B5FD] focus:outline-hidden"
+            aria-label="Filtrar por profissional"
+          >
+            <option value="todas">Todas as profissionais</option>
+            {professionalsInFilterUnit.map((professional) => (
+              <option key={professional.id} value={professional.id}>
+                {professional.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {/* Appointment Cards List */}
       {filteredAppointments.length === 0 ? (
         <div className="bg-white rounded-2xl p-12 text-center border border-stone-200/80 shadow-2xs">
@@ -332,6 +399,17 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                           </span>
                         ))}
                       </div>
+
+                      {/* Unidade & Profissional (Premium+) */}
+                      {showTeam && (
+                        <p className="text-[11px] text-stone-500 pt-1">
+                          {professionalNameById(professionals, effectiveProfessionalId(apt)) ??
+                            'Profissional'}
+                          {unitNameById(units, effectiveUnitId(apt))
+                            ? ` • Unidade ${unitNameById(units, effectiveUnitId(apt))}`
+                            : ''}
+                        </p>
+                      )}
 
                       {/* Nail Art / Notes */}
                       {(apt.nailArtNotes || apt.notes) && (

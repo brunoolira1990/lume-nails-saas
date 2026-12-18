@@ -39,6 +39,7 @@ import { ShareClientLinkModal } from './components/ShareClientLinkModal';
 import { GoogleBusinessAdminView } from './components/GoogleBusinessAdminView';
 import { AdminView } from './components/AdminView';
 import { ReferralView } from './components/ReferralView';
+import { TeamView } from './components/TeamView';
 import { showsNailFeatures } from './lib/portalArea';
 import { REFERRAL_STORAGE_KEY, normalizeReferralCode } from './lib/referral';
 import { AdminLoginView } from './components/AdminLoginView';
@@ -56,7 +57,8 @@ import {
   INITIAL_SERVICES,
   INITIAL_TRANSACTIONS,
 } from './data/initialData';
-import { Appointment, Client, ServiceItem, Transaction, PolishDraft, PolishItem, AppointmentStatus } from './types';
+import { Appointment, Client, ServiceItem, Transaction, PolishDraft, PolishItem, AppointmentStatus, Profissional, SalonUnit } from './types';
+
 import {
   db,
   isSupabaseConfigured,
@@ -215,6 +217,17 @@ function AppContent() {
   // A esmalteca vem da tabela `esmaltes` do salão — nada de cores fixas.
   const [polishes, setPolishes] = useState<PolishItem[]>([]);
 
+  // Unidades & Profissionais (Premium+): tabelas `unidades`/`profissionais`.
+  const [units, setUnits] = useState<SalonUnit[]>(() => {
+    const saved = localStorage.getItem('kethelin_units_v1');
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  const [professionals, setProfessionals] = useState<Profissional[]>(() => {
+    const saved = localStorage.getItem('kethelin_professionals_v1');
+    return saved ? JSON.parse(saved) : [];
+  });
+
   // Modals state
   const [isAppointmentModalOpen, setIsAppointmentModalOpen] = useState(false);
   const [appointmentToEdit, setAppointmentToEdit] = useState<Appointment | null>(null);
@@ -246,13 +259,15 @@ function AppContent() {
         // do login) e nunca por cima dos dados de uma impersonation ativa.
         if (isConnected && salonId && !impersonatedSalon) {
           setCurrentSalonId(salonId);
-          const [remoteApts, remoteClients, remoteServices, remoteTxs, remotePolishes] =
+          const [remoteApts, remoteClients, remoteServices, remoteTxs, remotePolishes, remoteUnits, remoteProfessionals] =
             await Promise.all([
               db.fetchAppointments(salonId),
               db.fetchClients(salonId),
               db.fetchServices(salonId),
               db.fetchTransactions(salonId),
               db.fetchPolishes(salonId),
+              db.fetchUnits(salonId),
+              db.fetchProfessionals(salonId),
             ]);
 
           setAppointments(remoteApts || []);
@@ -291,6 +306,45 @@ function AppContent() {
           }
           setTransactions(remoteTxs || []);
           setPolishes(remotePolishes || []);
+          // Equipe: sem retorno do banco (plano sem a função ou migração
+          // pendente), mantém o que houver localmente. Banco vazio com a
+          // função liberada = cria os padrões (unidade + a dona), como a
+          // migração/trigger fariam.
+          if (remoteUnits && remoteProfessionals) {
+            let finalUnits = remoteUnits;
+            let finalProfessionals = remoteProfessionals;
+            if (
+              finalUnits.length === 0 &&
+              salon &&
+              hasFeature(salon.plan, 'unidades_profissionais')
+            ) {
+              const unit: SalonUnit = {
+                id: newId(),
+                salonId,
+                name: 'Unidade principal',
+                active: true,
+                isDefault: true,
+              };
+              const professional: Profissional = {
+                id: newId(),
+                salonId,
+                unitId: unit.id,
+                name: salon.name || 'Profissional principal',
+                serviceIds: [],
+                active: true,
+                isDefault: true,
+              };
+              if (
+                (await db.saveUnit(unit)) &&
+                (await db.saveProfessional(professional))
+              ) {
+                finalUnits = [unit];
+                finalProfessionals = [professional];
+              }
+            }
+            setUnits(finalUnits);
+            setProfessionals(finalProfessionals);
+          }
         }
       }
     }
@@ -314,6 +368,14 @@ function AppContent() {
   useEffect(() => {
     localStorage.setItem('kethelin_transactions_v2', JSON.stringify(transactions));
   }, [transactions]);
+
+  useEffect(() => {
+    localStorage.setItem('kethelin_units_v1', JSON.stringify(units));
+  }, [units]);
+
+  useEffect(() => {
+    localStorage.setItem('kethelin_professionals_v1', JSON.stringify(professionals));
+  }, [professionals]);
 
   // Lê a URL: rota limpa /cliente/<slug>, ?p=cliente, link da manicure e /admin.
   useEffect(() => {
@@ -956,6 +1018,123 @@ function AppContent() {
     );
   };
 
+  // Handlers for Unidades & Profissionais (Premium+)
+  const handleSaveUnit = async (unit: SalonUnit) => {
+    if (blockIfImpersonating()) return;
+    const unitWithSalon: SalonUnit = {
+      ...unit,
+      salonId: unit.salonId || salonId || '',
+    };
+    const saved = await db.saveUnit(unitWithSalon);
+    if (!saved && isSupabaseConfigured) {
+      showToast('Não foi possível salvar a unidade no servidor. Tente de novo.');
+      return;
+    }
+    setUnits((prev) => {
+      const exists = prev.some((u) => u.id === unit.id);
+      if (exists) {
+        return prev.map((u) => (u.id === unit.id ? unitWithSalon : u));
+      }
+      return [...prev, unitWithSalon];
+    });
+    showToast('Unidade salva!');
+  };
+
+  const handleDeleteUnit = async (id: string) => {
+    if (blockIfImpersonating()) return;
+    const unit = units.find((u) => u.id === id);
+    if (!unit) return;
+    if (unit.isDefault) {
+      showToast('A unidade principal não pode ser excluída — você pode desativá-la.');
+      return;
+    }
+    if (professionals.some((p) => p.unitId === id)) {
+      showToast(
+        'Esta unidade tem profissionais cadastradas. Mova ou exclua as profissionais dela antes de excluir a unidade.'
+      );
+      return;
+    }
+    if (!window.confirm(`Excluir a unidade "${unit.name}"?`)) return;
+    const removed = await db.deleteUnit(id);
+    if (!removed && isSupabaseConfigured) {
+      showToast('Não foi possível excluir a unidade no servidor. Tente de novo.');
+      return;
+    }
+    setUnits((prev) => prev.filter((u) => u.id !== id));
+    showToast('Unidade removida.');
+  };
+
+  const handleToggleUnitActive = (id: string) => {
+    if (blockIfImpersonating()) return;
+    setUnits((prev) =>
+      prev.map((u) => {
+        if (u.id === id) {
+          const updated = { ...u, active: !u.active, salonId: u.salonId || salonId || '' };
+          db.saveUnit(updated);
+          return updated;
+        }
+        return u;
+      })
+    );
+  };
+
+  const handleSaveProfessional = async (professional: Profissional) => {
+    if (blockIfImpersonating()) return;
+    const professionalWithSalon: Profissional = {
+      ...professional,
+      salonId: professional.salonId || salonId || '',
+    };
+    const saved = await db.saveProfessional(professionalWithSalon);
+    if (!saved && isSupabaseConfigured) {
+      showToast('Não foi possível salvar a profissional no servidor. Tente de novo.');
+      return;
+    }
+    setProfessionals((prev) => {
+      const exists = prev.some((p) => p.id === professional.id);
+      if (exists) {
+        return prev.map((p) => (p.id === professional.id ? professionalWithSalon : p));
+      }
+      return [...prev, professionalWithSalon];
+    });
+    showToast('Profissional salva!');
+  };
+
+  const handleDeleteProfessional = async (id: string) => {
+    if (blockIfImpersonating()) return;
+    const professional = professionals.find((p) => p.id === id);
+    if (!professional) return;
+    if (professional.isDefault) {
+      showToast('O seu cadastro de profissional (dona) não pode ser excluído.');
+      return;
+    }
+    if (!window.confirm(`Excluir a profissional "${professional.name}"?`)) return;
+    const removed = await db.deleteProfessional(id);
+    if (!removed && isSupabaseConfigured) {
+      showToast('Não foi possível excluir a profissional no servidor. Tente de novo.');
+      return;
+    }
+    setProfessionals((prev) => prev.filter((p) => p.id !== id));
+    showToast('Profissional removida.');
+  };
+
+  const handleToggleProfessionalActive = (id: string) => {
+    if (blockIfImpersonating()) return;
+    setProfessionals((prev) =>
+      prev.map((p) => {
+        if (p.id === id) {
+          const updated = {
+            ...p,
+            active: !(p.active ?? true),
+            salonId: p.salonId || salonId || '',
+          };
+          db.saveProfessional(updated);
+          return updated;
+        }
+        return p;
+      })
+    );
+  };
+
   // Handlers for Finances
   const handleAddTransaction = (tx: Transaction) => {
     if (blockIfImpersonating()) return;
@@ -1046,6 +1225,36 @@ function AppContent() {
     studioName: impersonatedSalon?.nome || salon?.name,
     isTrial: isTrialAccount,
   };
+
+  const canUseTeam = canUse('unidades_profissionais');
+
+  // Modo local (sem Supabase configurado): semeia a unidade e a
+  // profissional padrão para a dona conhecer a função. Com banco, a
+  // migração e o trigger de conta nova fazem esse papel.
+  useEffect(() => {
+    if (!canUseTeam || isSupabaseConfigured || impersonatedSalon || units.length > 0) {
+      return;
+    }
+    const unit: SalonUnit = {
+      id: newId(),
+      salonId: salonId || '',
+      name: 'Unidade principal',
+      active: true,
+      isDefault: true,
+    };
+    const professional: Profissional = {
+      id: newId(),
+      salonId: salonId || '',
+      unitId: unit.id,
+      name: salon?.name || 'Profissional principal',
+      serviceIds: [],
+      active: true,
+      isDefault: true,
+    };
+    setUnits([unit]);
+    setProfessionals([professional]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canUseTeam, units.length, salonId]);
 
   // Compartilhar o link e mensagens rápidas são do Portal/Pro: sem o plano,
   // abre a explicação de upgrade em vez de fingir que funciona.
@@ -1228,6 +1437,8 @@ function AppContent() {
           }
           salonId={impersonatedSalon?.id || salon?.id || publicSalonId || undefined}
           salonSlug={impersonatedSalon?.slug || salon?.slug || publicSalonSlug || undefined}
+          units={canUseTeam ? units : undefined}
+          professionals={canUseTeam ? professionals : undefined}
           initialSelectedServiceId={selectedServiceForBooking}
           onBookAppointment={handleClientSelfBooking}
           onBackToHome={() => changeViewMode('landing')}
@@ -1419,6 +1630,7 @@ function AppContent() {
               financeiro: !canUse('financeiro'),
               estudio: !canUse('esmalteca'),
               google: !canUse('google_avaliacoes'),
+              equipe: !canUseTeam,
             }}
             planLabel={`Plano ${PLAN_LABELS[currentPlan]}${isTrialAccount ? ' (teste grátis)' : ''}`}
             remindersDueCount={remindersDueCount}
@@ -1500,6 +1712,8 @@ function AppContent() {
                 appointments={appointments}
                 clients={clients}
                 services={services}
+                units={canUseTeam ? units : []}
+                professionals={canUseTeam ? professionals : []}
                 onNewAppointment={handleOpenNewAppointment}
                 onEditAppointment={handleEditAppointment}
                 onDeleteAppointment={handleDeleteAppointment}
@@ -1524,6 +1738,24 @@ function AppContent() {
                 onSaveService={handleSaveService}
                 onDeleteService={handleDeleteService}
                 onToggleActive={handleToggleActiveService}
+              />
+            )}
+
+            {currentTab === 'equipe' && !canUseTeam && (
+              <PlanLockedView feature="unidades_profissionais" {...lockedViewProps} />
+            )}
+            {currentTab === 'equipe' && canUseTeam && (
+              <TeamView
+                units={units}
+                professionals={professionals}
+                services={services}
+                readOnly={Boolean(impersonatedSalon)}
+                onSaveUnit={handleSaveUnit}
+                onDeleteUnit={handleDeleteUnit}
+                onToggleUnitActive={handleToggleUnitActive}
+                onSaveProfessional={handleSaveProfessional}
+                onDeleteProfessional={handleDeleteProfessional}
+                onToggleProfessionalActive={handleToggleProfessionalActive}
               />
             )}
 
@@ -1648,6 +1880,8 @@ function AppContent() {
         appointmentToEdit={appointmentToEdit}
         clients={clients}
         services={services}
+        units={canUseTeam ? units : undefined}
+        professionals={canUseTeam ? professionals : undefined}
         defaultDate={defaultAppointmentDate}
       />
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Appointment, Client, Salon, ServiceItem } from '../types';
+import { Appointment, Client, Profissional, Salon, SalonUnit, ServiceItem } from '../types';
 import { formatCurrency, formatDateBR, getWhatsAppUrl } from '../utils/formatters';
 import {
   fetchPublicBusySlots,
@@ -8,13 +8,26 @@ import {
   fetchPublicSalonServices,
   fetchPublicSalonWorkingHours,
   fetchPublicSalonPlan,
+  fetchPublicSalonTeam,
   publicBookAppointment,
+  type PublicSalonTeam,
   fetchMyAppointments,
   cancelMyAppointment,
   type MyAppointment,
   type PublicBusySlot,
 } from '../lib/supabase';
-import { isSlotBooked as isSlotBookedByOverlap } from '../lib/booking';
+import {
+  isSlotBooked as isSlotBookedByOverlap,
+  isSlotBookedForProfessional,
+  isSlotFreeForAnyProfessional,
+  type ProfessionalBusySlot,
+} from '../lib/booking';
+import {
+  bookingCandidates,
+  defaultUnit,
+  professionalDisplayName,
+  professionalDoesService,
+} from '../lib/units';
 import {
   generateAvailableSlots,
   isWithinWorkingHours,
@@ -61,6 +74,12 @@ interface ClientPortalViewProps {
   salonSlug?: string;
   /** Compatibilidade com links antigos (?salao=<id>). */
   salonId?: string;
+  /**
+   * Equipe da prévia interna (sem slug): unidades/profissionais da sessão.
+   * No link público a equipe vem da RPC `public_salon_team`.
+   */
+  units?: SalonUnit[];
+  professionals?: Profissional[];
   initialSelectedServiceId?: string;
   onBookAppointment: (appointment: Appointment, clientData: Partial<Client>) => void;
   onBackToHome: () => void;
@@ -75,6 +94,8 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
   salon,
   salonId,
   salonSlug,
+  units: previewUnits,
+  professionals: previewProfessionals,
   initialSelectedServiceId,
   onBookAppointment,
   onBackToHome,
@@ -217,6 +238,8 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
   const [publicWorkingHoursLoaded, setPublicWorkingHoursLoaded] = useState(false);
   const [publicPlan, setPublicPlan] = useState<Salon['plan']>(undefined);
   const [publicPlanLoaded, setPublicPlanLoaded] = useState(false);
+  const [publicTeam, setPublicTeam] = useState<PublicSalonTeam | null>(null);
+  const [publicTeamLoaded, setPublicTeamLoaded] = useState(false);
   const [bookingError, setBookingError] = useState('');
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
 
@@ -227,6 +250,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
     setPublicServicesError(false);
     setPublicWorkingHoursLoaded(false);
     setPublicPlanLoaded(false);
+    setPublicTeamLoaded(false);
     void fetchPublicSalonWorkingHours(salonSlug).then((result) => {
       if (!active) return;
       setPublicWorkingHours(result);
@@ -243,6 +267,13 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
       setPublicServices(result);
       setPublicServicesError(result === null);
       setPublicServicesLoaded(true);
+    });
+    void fetchPublicSalonTeam(salonSlug).then((result) => {
+      if (!active) return;
+      // null/vazio = plano sem a função ou migração pendente: o portal
+      // segue o fluxo de sempre, sem as escolhas de equipe.
+      setPublicTeam(result);
+      setPublicTeamLoaded(true);
     });
     return () => {
       active = false;
@@ -273,6 +304,9 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
   const [preferredShape, setPreferredShape] = useState('');
   const [notes, setNotes] = useState('');
   const [bookingSuccess, setBookingSuccess] = useState<Appointment | null>(null);
+  // Equipe (Premium+): unidade escolhida e profissional ('' = sem preferência).
+  const [selectedUnitId, setSelectedUnitId] = useState('');
+  const [selectedProfessionalId, setSelectedProfessionalId] = useState('');
 
   // Search by Phone State for "Meus Horários"
   const [searchPhone, setSearchPhone] = useState('');
@@ -318,6 +352,76 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
   const effectiveWorkingHours = isPublicBooking
     ? (publicWorkingHours ?? null)
     : (salon?.workingHours ?? publicWorkingHours ?? null);
+
+  // Equipe (Premium+): no link público a equipe vem da RPC; na prévia
+  // interna, das props da sessão. Sem plano com a função (ou sem equipe
+  // cadastrada), teamEnabled=false e tudo segue o fluxo de sempre.
+  const planForTeam = isPublicBooking
+    ? (publicPlan ?? salon?.plan)
+    : (salon?.plan ?? publicPlan);
+  const teamUnits: SalonUnit[] = isPublicBooking
+    ? (publicTeam?.units ?? [])
+    : (previewUnits ?? []);
+  const teamProfessionals: Profissional[] = isPublicBooking
+    ? (publicTeam?.professionals ?? [])
+    : (previewProfessionals ?? []);
+  const teamEnabled = Boolean(
+    planForTeam &&
+      hasFeature(planForTeam, 'unidades_profissionais') &&
+      teamUnits.length > 0 &&
+      teamProfessionals.length > 0
+  );
+  const teamCandidates = teamEnabled
+    ? bookingCandidates(teamUnits, teamProfessionals, {
+        unitId: selectedUnitId || null,
+        serviceId: mainService?.id ?? null,
+      })
+    : { unit: null as SalonUnit | null, professionals: [] as Profissional[] };
+  // Profissionais ativas da unidade escolhida — opções do seletor. A
+  // disponibilidade por serviço entra nas candidatas (teamCandidates);
+  // se a cliente trocar para um serviço que a profissional escolhida não
+  // faz, a escolha volta para "sem preferência" (efeito abaixo).
+  const professionalOptions = teamEnabled
+    ? teamProfessionals.filter(
+        (professional) =>
+          professional.active !== false &&
+          (!professional.unitId ||
+            !selectedUnitId ||
+            professional.unitId === selectedUnitId)
+      )
+    : [];
+  const stepOffset = teamEnabled ? 1 : 0;
+
+  // Unidade padrão quando a equipe carrega (ou a escolha some da lista).
+  useEffect(() => {
+    if (!teamEnabled) return;
+    const fallback = defaultUnit(teamUnits);
+    const currentValid = teamUnits.some(
+      (unit) => unit.id === selectedUnitId && unit.active !== false
+    );
+    if (!currentValid && fallback && fallback.id !== selectedUnitId) {
+      setSelectedUnitId(fallback.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teamEnabled, teamUnits, selectedUnitId]);
+
+  // Profissional escolhida que não atende na unidade ou não faz o
+  // serviço volta para "sem preferência".
+  useEffect(() => {
+    if (!selectedProfessionalId) return;
+    const professional = teamProfessionals.find(
+      (item) => item.id === selectedProfessionalId
+    );
+    const invalid =
+      !professional ||
+      (selectedUnitId &&
+        professional.unitId &&
+        professional.unitId !== selectedUnitId) ||
+      (mainService && !professionalDoesService(professional, mainService.id));
+    if (invalid) setSelectedProfessionalId('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProfessionalId, selectedUnitId, mainService?.id, teamProfessionals]);
+
   const busySlotsForDate = isPublicBooking
     ? publicBusySlots.map((slot) => ({
         time: slot.time,
@@ -331,12 +435,55 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
           durationMinutes: appointment.durationMinutes,
           status: appointment.status,
         }));
-  const timeSlots = generateAvailableSlots({
-    date,
-    durationMinutes: totalDuration || mainService?.durationMinutes || 60,
-    workingHours: effectiveWorkingHours,
-    busy: busySlotsForDate,
-  });
+  // Ocupados COM a profissional de cada atendimento (trava por profissional).
+  const busyWithProfessional: ProfessionalBusySlot[] = isPublicBooking
+    ? publicBusySlots.map((slot) => ({
+        date,
+        time: slot.time,
+        durationMinutes: slot.durationMinutes,
+        status: 'agendado' as const,
+        professionalId: slot.professionalId ?? null,
+      }))
+    : appointments
+        .filter((appointment) => appointment.date === date)
+        .map((appointment) => ({
+          date: appointment.date,
+          time: appointment.time,
+          durationMinutes: appointment.durationMinutes,
+          status: appointment.status,
+          professionalId: appointment.professionalId ?? null,
+        }));
+  const slotsForProfessional = (professionalId: string) =>
+    generateAvailableSlots({
+      date,
+      durationMinutes: totalDuration || mainService?.durationMinutes || 60,
+      workingHours: effectiveWorkingHours,
+      busy: busyWithProfessional
+        .filter(
+          (slot) => !slot.professionalId || slot.professionalId === professionalId
+        )
+        .map((slot) => ({
+          time: slot.time,
+          durationMinutes: slot.durationMinutes,
+          status: slot.status,
+        })),
+    });
+  const timeSlots = teamEnabled
+    ? selectedProfessionalId
+      ? slotsForProfessional(selectedProfessionalId)
+      : [
+          ...new Set(
+            teamCandidates.professionals.flatMap((professional) =>
+              slotsForProfessional(professional.id)
+            )
+          ),
+        ].sort()
+    : generateAvailableSlots({
+        date,
+        durationMinutes: totalDuration || mainService?.durationMinutes || 60,
+        workingHours: effectiveWorkingHours,
+        busy: busySlotsForDate,
+      });
   const effectivePlan = isPublicBooking
     ? (publicPlan ?? salon?.plan)
     : (salon?.plan ?? publicPlan);
@@ -355,6 +502,7 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
     (publicServicesLoaded &&
       publicWorkingHoursLoaded &&
       publicPlanLoaded &&
+      publicTeamLoaded &&
       publicBusyLoadedFor === date);
 
   // Mantém o horário escolhido dentro dos oferecidos (troca de dia/serviço
@@ -368,6 +516,26 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
   // Check if slot is taken
   const isSlotBooked = (checkTime: string) => {
     const duration = totalDuration || mainService?.durationMinutes || 60;
+    if (teamEnabled) {
+      // Trava por profissional: o horário só está ocupado se TODAS as
+      // profissionais candidatas estiverem ocupadas nele.
+      if (selectedProfessionalId) {
+        return isSlotBookedForProfessional(
+          busyWithProfessional,
+          date,
+          checkTime,
+          duration,
+          selectedProfessionalId
+        );
+      }
+      return !isSlotFreeForAnyProfessional(
+        busyWithProfessional,
+        date,
+        checkTime,
+        duration,
+        teamCandidates.professionals.map((professional) => professional.id)
+      );
+    }
     if (isPublicBooking) {
       return isSlotBookedByOverlap(
         publicBusySlots.map((slot) => ({
@@ -434,6 +602,12 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
 
     const newAppointment: Appointment = {
       id: newId(),
+      unitId: teamEnabled
+        ? teamCandidates.unit?.id ?? selectedUnitId ?? undefined
+        : undefined,
+      professionalId: teamEnabled
+        ? selectedProfessionalId || undefined
+        : undefined,
       clientId: newId(),
       clientName: clientName.trim(),
       clientPhone: clientPhone.trim(),
@@ -467,6 +641,10 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
           date,
           time,
           notes: newAppointment.notes,
+          // Equipe: unidade sempre vai quando a função está ativa (a RPC
+          // resolve a profissional livre quando vem "sem preferência").
+          unitId: teamEnabled ? selectedUnitId || null : undefined,
+          professionalId: teamEnabled ? selectedProfessionalId || null : undefined,
         });
         if (result.error) {
           const message = result.error.toLowerCase();
@@ -742,6 +920,28 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                       {formatDateBR(bookingSuccess.date)} às {bookingSuccess.time}
                     </strong>
                   </div>
+                  {teamEnabled && bookingSuccess.unitId && (
+                    <div className="flex justify-between border-b border-stone-200/60 pb-1.5">
+                      <span className="text-stone-500">Unidade:</span>
+                      <strong className="text-stone-900">
+                        {teamUnits.find((unit) => unit.id === bookingSuccess.unitId)?.name ??
+                          'Unidade principal'}
+                      </strong>
+                    </div>
+                  )}
+                  {teamEnabled && (
+                    <div className="flex justify-between border-b border-stone-200/60 pb-1.5">
+                      <span className="text-stone-500">Profissional:</span>
+                      <strong className="text-stone-900">
+                        {bookingSuccess.professionalId
+                          ? teamProfessionals.find(
+                              (professional) =>
+                                professional.id === bookingSuccess.professionalId
+                            )?.name ?? 'A combinar com o estúdio'
+                          : 'Primeira disponível'}
+                      </strong>
+                    </div>
+                  )}
                   <div className="flex justify-between border-b border-stone-200/60 pb-1.5">
                     <span className="text-stone-500">Valor Estimado:</span>
                     <strong className="text-emerald-700 font-bold">{formatCurrency(bookingSuccess.totalPrice)}</strong>
@@ -812,11 +1012,99 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
               </div>
             ) : (
               <form onSubmit={handleSubmitBooking} className="space-y-8">
-                {/* 1. Escolha do Procedimento */}
+                {/* Equipe: Unidade & Profissional (Premium+) */}
+                {teamEnabled && (
+                  <div className="bg-white rounded-3xl p-6 sm:p-8 border border-stone-200/80 shadow-xs">
+                    <div className="flex items-center gap-2 mb-4">
+                      <span className="w-6 h-6 rounded-full bg-[#F5F3FF] text-[#7C3AED] font-bold text-xs flex items-center justify-center">
+                        1
+                      </span>
+                      <h2 className="text-lg font-bold font-['Playfair_Display',serif] text-stone-900">
+                        Escolha a Unidade e a Profissional
+                      </h2>
+                    </div>
+
+                    {teamUnits.filter((unit) => unit.active !== false).length > 1 && (
+                      <div className="mb-5">
+                        <label className="block text-xs font-semibold text-stone-700 mb-2">
+                          Unidade:
+                        </label>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {teamUnits
+                            .filter((unit) => unit.active !== false)
+                            .map((unit) => (
+                              <button
+                                type="button"
+                                key={unit.id}
+                                onClick={() => {
+                                  setSelectedUnitId(unit.id);
+                                  setSelectedProfessionalId('');
+                                }}
+                                className={`text-left px-4 py-3 rounded-2xl border transition-all cursor-pointer ${
+                                  selectedUnitId === unit.id
+                                    ? 'border-[#8B5CF6] bg-[#F5F3FF] shadow-xs'
+                                    : 'border-stone-200 bg-white hover:border-[#8B5CF6]'
+                                }`}
+                              >
+                                <span className="block text-sm font-bold text-stone-900">
+                                  {unit.name}
+                                </span>
+                                {unit.address && (
+                                  <span className="block text-[11px] text-stone-500 mt-0.5">
+                                    {unit.address}
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-xs font-semibold text-stone-700 mb-2">
+                        Profissional:
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedProfessionalId('')}
+                          className={`px-3.5 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                            selectedProfessionalId === ''
+                              ? 'bg-[#8B5CF6] text-white border-[#8B5CF6] shadow-xs'
+                              : 'bg-white text-stone-700 border-stone-200 hover:border-[#8B5CF6]'
+                          }`}
+                        >
+                          Sem preferência (primeira disponível)
+                        </button>
+                        {professionalOptions.map((professional) => (
+                          <button
+                            type="button"
+                            key={professional.id}
+                            onClick={() => setSelectedProfessionalId(professional.id)}
+                            className={`px-3.5 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                              selectedProfessionalId === professional.id
+                                ? 'bg-[#8B5CF6] text-white border-[#8B5CF6] shadow-xs'
+                                : 'bg-white text-stone-700 border-stone-200 hover:border-[#8B5CF6]'
+                            }`}
+                          >
+                            {professionalDisplayName(professional, teamUnits)}
+                          </button>
+                        ))}
+                      </div>
+                      {professionalOptions.length === 0 && (
+                        <p className="text-[11px] text-stone-500 mt-2">
+                          As profissionais desta unidade aparecem aqui assim que a agenda delas estiver aberta.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Escolha do Procedimento */}
                 <div className="bg-white rounded-3xl p-6 sm:p-8 border border-stone-200/80 shadow-xs">
                   <div className="flex items-center gap-2 mb-4">
                     <span className="w-6 h-6 rounded-full bg-[#F5F3FF] text-[#7C3AED] font-bold text-xs flex items-center justify-center">
-                      1
+                      {1 + stepOffset}
                     </span>
                     <h2 className="text-lg font-bold font-['Playfair_Display',serif] text-stone-900">
                       Escolha o Procedimento Principal
@@ -918,11 +1206,11 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                   )}
                 </div>
 
-                {/* 2. Data e Horário */}
+                {/* Data e Horário */}
                 <div className="bg-white rounded-3xl p-6 sm:p-8 border border-stone-200/80 shadow-xs">
                   <div className="flex items-center gap-2 mb-4">
                     <span className="w-6 h-6 rounded-full bg-[#F5F3FF] text-[#7C3AED] font-bold text-xs flex items-center justify-center">
-                      2
+                      {2 + stepOffset}
                     </span>
                     <h2 className="text-lg font-bold font-['Playfair_Display',serif] text-stone-900">
                       Selecione o Dia e o Horário
@@ -986,11 +1274,11 @@ export const ClientPortalView: React.FC<ClientPortalViewProps> = ({
                   </div>
                 </div>
 
-                {/* 3. Seus Dados */}
+                {/* Seus Dados */}
                 <div className="bg-white rounded-3xl p-6 sm:p-8 border border-stone-200/80 shadow-xs space-y-4">
                   <div className="flex items-center gap-2 mb-2">
                     <span className="w-6 h-6 rounded-full bg-[#F5F3FF] text-[#7C3AED] font-bold text-xs flex items-center justify-center">
-                      3
+                      {3 + stepOffset}
                     </span>
                     <h2 className="text-lg font-bold font-['Playfair_Display',serif] text-stone-900">
                       Seus Dados para Contato

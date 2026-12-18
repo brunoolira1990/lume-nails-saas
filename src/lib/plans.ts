@@ -14,7 +14,8 @@ import type { SalonPlan } from '../types';
  *   cliente (link de agendamento), cartão fidelidade, esmalteca e
  *   mensagens rápidas de WhatsApp.
  * - Premium R$ 149: tudo do Pro + Google (avaliações), simulador de
- *   unhas, suporte prioritário e acompanhamento de implantação (serviço).
+ *   unhas, várias unidades e equipe de profissionais, suporte
+ *   prioritário e acompanhamento de implantação (serviço).
  * - Personalizado (sob consulta): sistema adaptado ao estúdio, acesso a
  *   tudo. Sem checkout automático e sem teste direto — a proposta é
  *   montada pelo WhatsApp; como demonstração, a interessada testa o
@@ -68,7 +69,8 @@ export type PlanFeature =
   | 'lembretes_qr'
   | 'lembretes_api_oficial'
   | 'google_avaliacoes'
-  | 'simulador';
+  | 'simulador'
+  | 'unidades_profissionais';
 
 export interface PlanFeatureInfo {
   /** Plano mínimo que libera a funcionalidade. */
@@ -158,6 +160,12 @@ export const PLAN_FEATURES: Record<PlanFeature, PlanFeatureInfo> = {
     label: 'Simulador de unhas (diferencial de unhas)',
     description:
       'Para manicures: sua cliente visualiza formatos e cores de esmalte antes de decidir — menos dúvida, mais confiança para fechar o serviço.',
+  },
+  unidades_profissionais: {
+    minPlan: 'premium',
+    label: 'Unidades e profissionais',
+    description:
+      'Mais de um endereço ou equipe maior? Cadastre várias unidades do seu negócio, cada uma com suas profissionais e os serviços que cada uma faz. A cliente escolhe a unidade e a profissional pelo seu link, cada profissional tem a própria agenda (duas clientes no mesmo horário, com profissionais diferentes) e você enxerga tudo num painel só.',
   },
 };
 
