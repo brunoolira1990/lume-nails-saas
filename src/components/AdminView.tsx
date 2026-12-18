@@ -56,6 +56,7 @@ import {
   DropdownMenuTrigger,
 } from './ui/dropdown-menu';
 import { BrandLogo } from './BrandLogo';
+import { AdminCreateSalonView } from './AdminCreateSalonView';
 import { cn } from '@/lib/utils';
 import type { SalonPlan, SalonStatus } from '../types';
 import {
@@ -105,7 +106,7 @@ export interface AdminViewProps {
   onImpersonate: (salon: AdminSalon) => Promise<boolean>;
 }
 
-type AdminSection = 'dashboard' | 'salons' | 'indicacoes' | 'settings';
+type AdminSection = 'dashboard' | 'salons' | 'criar-conta' | 'indicacoes' | 'settings';
 
 type ActionKind = 'status' | 'impersonate' | 'plan' | 'reset';
 
@@ -135,6 +136,12 @@ const NAV_ITEMS: Array<{
     label: 'Salões',
     description: 'Assinaturas e acessos',
     icon: Store,
+  },
+  {
+    id: 'criar-conta',
+    label: 'Criar conta',
+    description: 'Sob consulta (Personalizado)',
+    icon: UserPlus,
   },
   {
     id: 'indicacoes',
@@ -856,7 +863,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
 
         <main className="min-w-0 flex-1">
           {/* Mobile navigation */}
-          <div className="mb-6 grid grid-cols-2 sm:grid-cols-4 gap-2 lg:hidden">
+          <div className="mb-6 grid grid-cols-2 sm:grid-cols-5 gap-2 lg:hidden">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = section === item.id;
@@ -1168,15 +1175,24 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                     chame no WhatsApp e gerencie planos e acessos.
                   </p>
                 </div>
-                <Button
-                  variant="outline"
-                  className="h-9 rounded-xl border-zinc-300 bg-white text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
-                  onClick={() => void loadSalons()}
-                  disabled={loading}
-                >
-                  <RefreshCw className={cn('mr-1.5 h-4 w-4', loading && 'animate-spin')} />
-                  Atualizar
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    className="h-9 rounded-xl bg-purple-600 text-sm font-semibold text-white hover:bg-purple-700"
+                    onClick={() => setSection('criar-conta')}
+                  >
+                    <UserPlus className="mr-1.5 h-4 w-4" />
+                    Criar conta
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="h-9 rounded-xl border-zinc-300 bg-white text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+                    onClick={() => void loadSalons()}
+                    disabled={loading}
+                  >
+                    <RefreshCw className={cn('mr-1.5 h-4 w-4', loading && 'animate-spin')} />
+                    Atualizar
+                  </Button>
+                </div>
               </div>
 
               {loadError && (
@@ -1705,6 +1721,20 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPanel, onImpersona
                 mantendo a sua sessão de superadmin.
               </p>
             </section>
+          )}
+
+          {section === 'criar-conta' && (
+            <AdminCreateSalonView
+              onBack={() => setSection('salons')}
+              onCreated={(studioName) => {
+                setFeedback({
+                  kind: 'success',
+                  message: `Conta de ${studioName} criada em teste. Envie a mensagem com o link de acesso para a responsável definir a senha.`,
+                });
+                setSection('salons');
+                void reloadSalons();
+              }}
+            />
           )}
 
           {section === 'indicacoes' && (
