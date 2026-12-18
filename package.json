@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/trial.test.ts tests/serviceCategories.test.ts tests/booking.test.ts tests/workingHours.test.ts tests/plans.test.ts tests/reminders.test.ts tests/portalPublico.test.ts tests/notifySignup.test.ts tests/passwordSetup.test.ts tests/melhorias.test.ts tests/pwa.test.ts tests/admin.test.ts tests/units.test.ts"
+    "test": "tsx --test tests/trial.test.ts tests/serviceCategories.test.ts tests/booking.test.ts tests/workingHours.test.ts tests/plans.test.ts tests/reminders.test.ts tests/portalPublico.test.ts tests/notifySignup.test.ts tests/passwordSetup.test.ts tests/melhorias.test.ts tests/pwa.test.ts tests/admin.test.ts tests/units.test.ts tests/transactions.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",

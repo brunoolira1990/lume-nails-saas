@@ -17,9 +17,10 @@ import type { SalonPlan } from '../types';
  *   unhas, várias unidades e equipe de profissionais, suporte
  *   prioritário e acompanhamento de implantação (serviço).
  * - Personalizado (sob consulta): sistema adaptado ao estúdio, acesso a
- *   tudo. Sem checkout automático e sem teste direto — a proposta é
- *   montada pelo WhatsApp; como demonstração, a interessada testa o
- *   Premium grátis por 7 dias.
+ *   tudo, incluindo o caixa retroativo (lançar com a data real, inclusive
+ *   de dias anteriores). Sem checkout automático e sem teste direto — a
+ *   proposta é montada pelo WhatsApp; como demonstração, a interessada
+ *   testa o Premium grátis por 7 dias.
  *
  * Conta em teste grátis usa as funcionalidades do plano que escolheu
  * testar (o plano fica gravado no salão desde a criação do teste).
@@ -70,7 +71,8 @@ export type PlanFeature =
   | 'lembretes_api_oficial'
   | 'google_avaliacoes'
   | 'simulador'
-  | 'unidades_profissionais';
+  | 'unidades_profissionais'
+  | 'caixa_retroativo';
 
 export interface PlanFeatureInfo {
   /** Plano mínimo que libera a funcionalidade. */
@@ -166,6 +168,12 @@ export const PLAN_FEATURES: Record<PlanFeature, PlanFeatureInfo> = {
     label: 'Unidades e profissionais',
     description:
       'Mais de um endereço ou equipe maior? Cadastre várias unidades do seu negócio, cada uma com suas profissionais e os serviços que cada uma faz. A cliente escolhe a unidade e a profissional pelo seu link, cada profissional tem a própria agenda (duas clientes no mesmo horário, com profissionais diferentes) e você enxerga tudo num painel só.',
+  },
+  caixa_retroativo: {
+    minPlan: 'personalizado',
+    label: 'Caixa retroativo',
+    description:
+      'Ficou lançamento para trás? No Personalizado você registra entradas e saídas com a data em que realmente aconteceram — inclusive de dias anteriores — e fecha o caixa atrasado sem bagunçar o fluxo de hoje: saldo, períodos e relatórios refletem a data real de cada movimento.',
   },
 };
 

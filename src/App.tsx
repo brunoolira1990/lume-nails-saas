@@ -1815,6 +1815,9 @@ function AppContent() {
                 transactions={transactions}
                 onAddTransaction={handleAddTransaction}
                 onDeleteTransaction={handleDeleteTransaction}
+                canRetroactive={canUse('caixa_retroativo')}
+                currentPlan={currentPlan}
+                studioName={lockedViewProps.studioName}
               />
             )}
 

@@ -34,9 +34,11 @@ test('Pro: financeiro, portal, fidelidade, esmalteca e mensagens; sem Premium', 
   assert.equal(hasFeature('pro', 'simulador'), false);
 });
 
-test('Premium: tudo, incluindo Google e simulador', () => {
+test('Premium: tudo, incluindo Google e simulador — exceto o exclusivo do Personalizado', () => {
   for (const feature of Object.keys(PLAN_FEATURES) as Array<keyof typeof PLAN_FEATURES>) {
-    assert.equal(hasFeature('premium', feature), true, feature);
+    // Caixa retroativo é o único exclusivo do Personalizado (decisão de 18/12/2026).
+    const expected = feature !== 'caixa_retroativo';
+    assert.equal(hasFeature('premium', feature), expected, feature);
   }
 });
 
@@ -66,7 +68,12 @@ test('plano ausente/desconhecido cai para o Básico (não libera tudo)', () => {
 test('featuresForPlan cresce com o plano', () => {
   assert.ok(featuresForPlan('basico').length < featuresForPlan('pro').length);
   assert.ok(featuresForPlan('pro').length < featuresForPlan('premium').length);
-  assert.equal(featuresForPlan('personalizado').length, featuresForPlan('premium').length);
+  // Personalizado = Premium + caixa retroativo (exclusivo, decisão de 18/12/2026).
+  assert.equal(featuresForPlan('personalizado').length, featuresForPlan('premium').length + 1);
+  assert.deepEqual(
+    featuresForPlan('personalizado').filter((f) => !featuresForPlan('premium').includes(f)),
+    ['caixa_retroativo']
+  );
 });
 
 test('CTA de upgrade aponta o plano necessário no WhatsApp', () => {

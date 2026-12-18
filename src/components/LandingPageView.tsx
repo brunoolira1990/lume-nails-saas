@@ -184,6 +184,7 @@ const PLANS: LandingPlan[] = [
     features: [
       'Tudo do plano Premium',
       'Várias unidades e equipe: cada profissional com sua agenda',
+      'Caixa retroativo: feche dias anteriores lançando na data real',
       'Adaptado às funções da sua área',
       'Fluxos próprios do seu atendimento',
       'Implantação acompanhada de perto',

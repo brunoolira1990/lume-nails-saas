@@ -9,23 +9,34 @@ import {
   Trash2,
   Calendar,
   Filter,
+  Lock,
+  MessageCircle,
   X,
   Sparkles,
   ShoppingBag,
 } from 'lucide-react';
-import { Transaction, PaymentMethod } from '../types';
+import { Transaction, PaymentMethod, SalonPlan } from '../types';
+import { upgradeWhatsAppUrl } from '../lib/plans';
+import { isRetroactiveDate, resolveTransactionDate } from '../lib/transactions';
 import { formatCurrency, formatDateBR } from '../utils/formatters';
 
 interface FinancialViewProps {
   transactions: Transaction[];
   onAddTransaction: (transaction: Transaction) => void;
   onDeleteTransaction: (id: string) => void;
+  /** Plano Personalizado: libera lançar com data passada (caixa retroativo). */
+  canRetroactive?: boolean;
+  currentPlan?: SalonPlan | null;
+  studioName?: string;
 }
 
 export const FinancialView: React.FC<FinancialViewProps> = ({
   transactions,
   onAddTransaction,
   onDeleteTransaction,
+  canRetroactive = false,
+  currentPlan,
+  studioName,
 }) => {
   const [periodFilter, setPeriodFilter] = useState<'mes' | 'hoje' | 'semana' | 'todos'>('mes');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -41,6 +52,9 @@ export const FinancialView: React.FC<FinancialViewProps> = ({
 
   const todayStr = new Date().toISOString().split('T')[0];
   const currentMonthStr = todayStr.substring(0, 7);
+
+  // Data do lançamento: editável só com o caixa retroativo (Personalizado).
+  const [txDate, setTxDate] = useState(todayStr);
 
   // Filter transactions
   const filteredTransactions = transactions
@@ -89,7 +103,10 @@ export const FinancialView: React.FC<FinancialViewProps> = ({
 
     const newTx: Transaction = {
       id: newId(),
-      date: todayStr,
+      date: resolveTransactionDate(txDate, {
+        today: todayStr,
+        retroactiveAllowed: canRetroactive,
+      }),
       time: new Date().toTimeString().substring(0, 5),
       type,
       description: description.trim(),
@@ -102,6 +119,7 @@ export const FinancialView: React.FC<FinancialViewProps> = ({
     setIsModalOpen(false);
     setDescription('');
     setAmount(50);
+    setTxDate(todayStr);
   };
 
   return (
@@ -169,7 +187,10 @@ export const FinancialView: React.FC<FinancialViewProps> = ({
             </div>
 
             <button
-              onClick={() => setIsModalOpen(true)}
+              onClick={() => {
+                setTxDate(todayStr);
+                setIsModalOpen(true);
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -444,6 +465,47 @@ export const FinancialView: React.FC<FinancialViewProps> = ({
                     <option value="dinheiro">Dinheiro</option>
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">
+                  Data do Lançamento
+                </label>
+                {canRetroactive ? (
+                  <>
+                    <input
+                      type="date"
+                      value={txDate}
+                      onChange={(e) => setTxDate(e.target.value)}
+                      className="w-full bg-stone-50 border border-stone-300 rounded-lg px-3 py-2 text-sm text-stone-900 focus:ring-2 focus:ring-[#C4B5FD] focus:outline-hidden"
+                    />
+                    <p className="text-[11px] text-stone-400 mt-1">
+                      {isRetroactiveDate(txDate, todayStr)
+                        ? 'Lançamento retroativo: entra no caixa com a data escolhida, para fechar dias anteriores.'
+                        : 'Escolha a data real do movimento — pode ser de um dia anterior, para fechar o caixa atrasado.'}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className="w-full bg-stone-100 border border-stone-200 rounded-lg px-3 py-2 text-sm text-stone-500 flex items-center justify-between">
+                      <span>{formatDateBR(todayStr)} (hoje)</span>
+                      <Lock className="w-3.5 h-3.5 text-stone-400" />
+                    </div>
+                    <p className="text-[11px] text-stone-400 mt-1">
+                      Lançar com data de dias anteriores (caixa retroativo) é do plano
+                      Personalizado.{' '}
+                      <a
+                        href={upgradeWhatsAppUrl('caixa_retroativo', currentPlan, studioName)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-[#7C3AED] underline-offset-2 hover:underline"
+                      >
+                        <MessageCircle className="w-3 h-3" />
+                        Quero o Personalizado
+                      </a>
+                    </p>
+                  </>
+                )}
               </div>
 
               <div>
